@@ -2906,3 +2906,39 @@ test.describe("GET /api/2.0/portal/payment/accounting/prices/{serviceName} - per
     });
   }
 });
+
+test.describe("POST /api/2.0/portal/payment/promocode - access control", () => {
+  // BUG 85531: POST /api/2.0/portal/payment/promocode - DocSpaceAdmin who is not the payer can redeem a promo code
+  test.fail(
+    "BUG 85531: POST /api/2.0/portal/payment/promocode - DocSpaceAdmin cannot redeem a promo code when Owner is the payer",
+    async ({ api, request, apiSdk, paymentsApi }) => {
+      await paymentsApi.makeWalletTopUp();
+      await apiSdk.addAuthenticatedMember("owner", "DocSpaceAdmin");
+
+      const ownerApi = apiSdk.forRole("owner");
+      const getBalance = async () => {
+        const { data } = await ownerApi.payment.getCustomerBalance({
+          refresh: true,
+        });
+        return data.response?.subAccounts?.[0]?.amount ?? 0;
+      };
+      const balanceBefore = await getBalance();
+
+      // The method is not in the SDK yet, so it is called directly.
+      const response = await request.post(
+        `${api.tokenStore.portalBaseUrl}/api/2.0/portal/payment/promocode`,
+        {
+          headers: {
+            Authorization: `Bearer ${api.tokenStore.getToken("docSpaceAdmin")}`,
+            Origin: api.tokenStore.portalBaseUrl,
+            "Content-Type": "application/json",
+          },
+          data: { promocode: "TEST1USD1" },
+        },
+      );
+
+      expect(response.status()).toBe(403);
+      expect(await getBalance()).toBe(balanceBefore);
+    },
+  );
+});

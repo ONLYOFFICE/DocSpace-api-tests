@@ -3340,3 +3340,36 @@ test.describe("GET /api/2.0/portal/payment/accounting/prices/{serviceName}", () 
     expect((data as any).response?.errors?.serviceName?.[0]).toContain("255");
   });
 });
+
+test.describe("POST /api/2.0/portal/payment/promocode", () => {
+  // BUG 85527: POST /api/2.0/portal/payment/promocode - Promo code is redeemed on a free portal without a linked card
+  test.fail(
+    "BUG 85527: POST /api/2.0/portal/payment/promocode - Free portal without a linked card cannot redeem a promo code",
+    async ({ api, request, apiSdk }) => {
+      const ownerApi = apiSdk.forRole("owner");
+      const getBalance = async () => {
+        const { data } = await ownerApi.payment.getCustomerBalance({
+          refresh: true,
+        });
+        return data.response?.subAccounts?.[0]?.amount ?? 0;
+      };
+      const balanceBefore = await getBalance();
+
+      // The method is not in the SDK yet, so it is called directly.
+      const response = await request.post(
+        `${api.tokenStore.portalBaseUrl}/api/2.0/portal/payment/promocode`,
+        {
+          headers: {
+            Authorization: `Bearer ${api.tokenStore.getToken("owner")}`,
+            Origin: api.tokenStore.portalBaseUrl,
+            "Content-Type": "application/json",
+          },
+          data: { promocode: "TEST1USD1" },
+        },
+      );
+
+      expect(response.status()).toBe(402);
+      expect(await getBalance()).toBe(balanceBefore);
+    },
+  );
+});
