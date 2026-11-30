@@ -2908,9 +2908,9 @@ test.describe("GET /api/2.0/portal/payment/accounting/prices/{serviceName} - per
 });
 
 test.describe("POST /api/2.0/portal/payment/promocode - access control", () => {
-  // BUG XXXXX: POST /api/2.0/portal/payment/promocode - DocSpaceAdmin who is not the payer can redeem a promo code
+  // BUG 85531: POST /api/2.0/portal/payment/promocode - DocSpaceAdmin who is not the payer can redeem a promo code
   test.fail(
-    "BUG XXXXX: POST /api/2.0/portal/payment/promocode - DocSpaceAdmin cannot redeem a promo code when Owner is the payer",
+    "BUG 85531: POST /api/2.0/portal/payment/promocode - DocSpaceAdmin cannot redeem a promo code when Owner is the payer",
     async ({ api, request, apiSdk, paymentsApi }) => {
       await paymentsApi.makeWalletTopUp();
       await apiSdk.addAuthenticatedMember("owner", "DocSpaceAdmin");

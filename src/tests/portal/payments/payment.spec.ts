@@ -3342,9 +3342,9 @@ test.describe("GET /api/2.0/portal/payment/accounting/prices/{serviceName}", () 
 });
 
 test.describe("POST /api/2.0/portal/payment/promocode", () => {
-  // BUG XXXXX: POST /api/2.0/portal/payment/promocode - Promo code is redeemed on a free portal without a linked card
+  // BUG 85527: POST /api/2.0/portal/payment/promocode - Promo code is redeemed on a free portal without a linked card
   test.fail(
-    "BUG XXXXX: POST /api/2.0/portal/payment/promocode - Free portal without a linked card cannot redeem a promo code",
+    "BUG 85527: POST /api/2.0/portal/payment/promocode - Free portal without a linked card cannot redeem a promo code",
     async ({ api, request, apiSdk }) => {
       const ownerApi = apiSdk.forRole("owner");
       const getBalance = async () => {
