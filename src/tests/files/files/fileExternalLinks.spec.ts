@@ -229,6 +229,28 @@ test.describe("PUT /files/file/:id/links - links of a room file", () => {
   });
 });
 
+// Spec: one primary link per entity; each primary=true adds another (up to 6).
+test.fail(
+  "BUG 85571: PUT /files/file/:id/links - A second primary=true request does not add a second primary link to a file",
+  async ({ apiSdk }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const { data } = await ownerApi.files.createFileInMyDocuments({
+      createFileRequest: { title: "Autotest Primary Link.docx" },
+    });
+    const fileId = data.response!.id!;
+
+    const first = await set(ownerApi, fileId, {
+      access: FileShare.Read,
+      primary: true,
+    });
+    expect(first.status).toBe(200);
+    await set(ownerApi, fileId, { access: FileShare.Read, primary: true });
+
+    const { entries } = await links(ownerApi, fileId);
+    expect(entries.filter((e) => e.sharedLink?.primary)).toHaveLength(1);
+  },
+);
+
 test.describe("POST /files/file/:id/link - recreating a primary link after it was revoked", () => {
   // The UI's "create external link" button calls exactly this endpoint
   // (confirmed live 2026-11-03). It used to answer 404 for good once a
