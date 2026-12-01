@@ -6,6 +6,11 @@ import {
   enableAiGateway,
 } from "@/src/helpers/wallet-services";
 import { AiProfiles } from "@/src/helpers/ai-profiles";
+import {
+  PROMO_CODE,
+  getBonusCredits,
+  redeemPromoCode,
+} from "@/src/helpers/promocode";
 import { ApiSDK } from "@/src/services/api-sdk";
 
 // Security tests based on white-hat report:
@@ -2908,37 +2913,98 @@ test.describe("GET /api/2.0/portal/payment/accounting/prices/{serviceName} - per
 });
 
 test.describe("POST /api/2.0/portal/payment/promocode - access control", () => {
-  // BUG 85531: POST /api/2.0/portal/payment/promocode - DocSpaceAdmin who is not the payer can redeem a promo code
-  test.fail(
-    "BUG 85531: POST /api/2.0/portal/payment/promocode - DocSpaceAdmin cannot redeem a promo code when Owner is the payer",
-    async ({ api, request, apiSdk, paymentsApi }) => {
-      await paymentsApi.makeWalletTopUp();
-      await apiSdk.addAuthenticatedMember("owner", "DocSpaceAdmin");
+  test("BUG 85531: POST /api/2.0/portal/payment/promocode - DocSpaceAdmin cannot redeem a promo code when Owner is the payer returns 403", async ({
+    api,
+    request,
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.makeWalletTopUp();
+    await apiSdk.addAuthenticatedMember("owner", "DocSpaceAdmin");
 
-      const ownerApi = apiSdk.forRole("owner");
-      const getBalance = async () => {
-        const { data } = await ownerApi.payment.getCustomerBalance({
-          refresh: true,
-        });
-        return data.response?.subAccounts?.[0]?.amount ?? 0;
-      };
-      const balanceBefore = await getBalance();
+    const { status } = await redeemPromoCode(
+      request,
+      api.tokenStore,
+      "docSpaceAdmin",
+      {
+        promocode: PROMO_CODE,
+      },
+    );
 
-      // The method is not in the SDK yet, so it is called directly.
-      const response = await request.post(
-        `${api.tokenStore.portalBaseUrl}/api/2.0/portal/payment/promocode`,
-        {
-          headers: {
-            Authorization: `Bearer ${api.tokenStore.getToken("docSpaceAdmin")}`,
-            Origin: api.tokenStore.portalBaseUrl,
-            "Content-Type": "application/json",
-          },
-          data: { promocode: "TEST1USD1" },
-        },
-      );
+    expect(status).toBe(403);
+    expect(await getBonusCredits(apiSdk)).toEqual([]);
+  });
 
-      expect(response.status()).toBe(403);
-      expect(await getBalance()).toBe(balanceBefore);
-    },
-  );
+  test("POST /api/2.0/portal/payment/promocode - Anonymous cannot redeem a promo code returns 401", async ({
+    api,
+    request,
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.makeWalletTopUp();
+
+    const { status } = await redeemPromoCode(
+      request,
+      api.tokenStore,
+      "anonymous",
+      { promocode: PROMO_CODE },
+    );
+
+    expect(status).toBe(401);
+    expect(await getBonusCredits(apiSdk)).toEqual([]);
+  });
+
+  test("POST /api/2.0/portal/payment/promocode - RoomAdmin cannot redeem a promo code returns 403", async ({
+    api,
+    request,
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.makeWalletTopUp();
+    await apiSdk.addAuthenticatedMember("owner", "RoomAdmin");
+
+    const { status } = await redeemPromoCode(
+      request,
+      api.tokenStore,
+      "roomAdmin",
+      { promocode: PROMO_CODE },
+    );
+
+    expect(status).toBe(403);
+    expect(await getBonusCredits(apiSdk)).toEqual([]);
+  });
+
+  test("POST /api/2.0/portal/payment/promocode - User cannot redeem a promo code returns 403", async ({
+    api,
+    request,
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.makeWalletTopUp();
+    await apiSdk.addAuthenticatedMember("owner", "User");
+
+    const { status } = await redeemPromoCode(request, api.tokenStore, "user", {
+      promocode: PROMO_CODE,
+    });
+
+    expect(status).toBe(403);
+    expect(await getBonusCredits(apiSdk)).toEqual([]);
+  });
+
+  test("POST /api/2.0/portal/payment/promocode - Guest cannot redeem a promo code returns 403", async ({
+    api,
+    request,
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.makeWalletTopUp();
+    await apiSdk.addAuthenticatedMember("owner", "Guest");
+
+    const { status } = await redeemPromoCode(request, api.tokenStore, "guest", {
+      promocode: PROMO_CODE,
+    });
+
+    expect(status).toBe(403);
+    expect(await getBonusCredits(apiSdk)).toEqual([]);
+  });
 });
