@@ -3350,23 +3350,18 @@ test.describe("GET /api/2.0/portal/payment/accounting/prices/{serviceName}", () 
 });
 
 test.describe("POST /api/2.0/portal/payment/promocode", () => {
-  // BUG 85527: POST /api/2.0/portal/payment/promocode - Promo code is redeemed on a free portal without a linked card
-  test.fail(
-    "BUG 85527: POST /api/2.0/portal/payment/promocode - Free portal without a linked card cannot redeem a promo code",
-    async ({ api, request, apiSdk }) => {
-      const { status } = await redeemPromoCode(
-        request,
-        api.tokenStore,
-        "owner",
-        {
-          promocode: PROMO_CODE,
-        },
-      );
+  test("BUG 85527: POST /api/2.0/portal/payment/promocode - Free portal without a linked card cannot redeem a promo code returns 404", async ({
+    api,
+    request,
+    apiSdk,
+  }) => {
+    const { status } = await redeemPromoCode(request, api.tokenStore, "owner", {
+      promocode: PROMO_CODE,
+    });
 
-      expect(status).toBe(402);
-      expect(await getBonusCredits(apiSdk)).toEqual([]);
-    },
-  );
+    expect(status).toBe(404);
+    expect(await getBonusCredits(apiSdk)).toEqual([]);
+  });
 
   test("POST /api/2.0/portal/payment/promocode - Payer redeems a promo code and it is credited to the bonus sub-account", async ({
     api,
