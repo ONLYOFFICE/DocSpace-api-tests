@@ -8605,6 +8605,25 @@ test.describe("API rooms methods", () => {
       expect(data.statusCode).toBe(404);
     });
 
+    test("GET /files/rooms/:id/share - Negative count returns 400", async ({
+      apiSdk,
+    }) => {
+      const ownerApi = apiSdk.forRole("owner");
+      const { data: roomData } = await ownerApi.rooms.createRoom({
+        createRoomRequestDto: {
+          title: "Autotest Share Negative Count",
+          roomType: RoomType.CustomRoom,
+        },
+      });
+      const roomId = roomData.response!.id!;
+
+      const { status } = await ownerApi.rooms.getRoomSecurityInfo({
+        id: roomId,
+        count: -1,
+      });
+      expect(status).toBe(400);
+    });
+
     // BUG 81790 confirmed by design: room id is not always numeric — a
     // thirdparty-storage room can have a string id — so the API accepts any
     // string shape as a potential id and resolves it as "not found" -> 404,
