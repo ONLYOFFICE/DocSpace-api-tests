@@ -12,6 +12,14 @@ import {
   enableAiGateway,
 } from "@/src/helpers/wallet-services";
 import { AiProfiles } from "@/src/helpers/ai-profiles";
+import {
+  PROMO_AMOUNT,
+  PROMO_CODE,
+  PROMO_CURRENCY,
+  getBonusCredits,
+  getWalletBalance,
+  redeemPromoCode,
+} from "@/src/helpers/promocode";
 import { ApiSDK } from "@/src/services/api-sdk";
 import { Role } from "@/src/services/token-store";
 
@@ -3338,5 +3346,149 @@ test.describe("GET /api/2.0/portal/payment/accounting/prices/{serviceName}", () 
 
     expect(status).toBe(400);
     expect((data as any).response?.errors?.serviceName?.[0]).toContain("255");
+  });
+});
+
+test.describe("POST /api/2.0/portal/payment/promocode", () => {
+  test("BUG 85527: POST /api/2.0/portal/payment/promocode - Free portal without a linked card cannot redeem a promo code returns 404", async ({
+    api,
+    request,
+    apiSdk,
+  }) => {
+    const { status } = await redeemPromoCode(request, api.tokenStore, "owner", {
+      promocode: PROMO_CODE,
+    });
+
+    expect(status).toBe(404);
+    expect(await getBonusCredits(apiSdk)).toEqual([]);
+  });
+
+  test("POST /api/2.0/portal/payment/promocode - Payer redeems a promo code and it is credited to the bonus sub-account", async ({
+    api,
+    request,
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.makeWalletTopUp();
+    const balanceBefore = await getWalletBalance(apiSdk);
+    expect(await getBonusCredits(apiSdk)).toEqual([]);
+
+    const { status, data } = await redeemPromoCode(
+      request,
+      api.tokenStore,
+      "owner",
+      { promocode: PROMO_CODE },
+    );
+
+    expect(status).toBe(200);
+    expect(data.response.status).toBe("Completed");
+    expect(data.response.amount).toBe(PROMO_AMOUNT);
+    expect(data.response.currency).toBe(PROMO_CURRENCY);
+
+    await expect(async () => {
+      const bonusCredits = await getBonusCredits(apiSdk);
+      expect(bonusCredits).toHaveLength(1);
+      expect(bonusCredits[0].credit).toBe(PROMO_AMOUNT);
+      expect(bonusCredits[0].currency).toBe(PROMO_CURRENCY);
+      expect(bonusCredits[0].sources).toHaveLength(1);
+      expect(bonusCredits[0].sources[0].isBonus).toBe(true);
+      expect(bonusCredits[0].sources[0].amount).toBe(PROMO_AMOUNT);
+    }).toPass({ intervals: [2_000, 5_000, 10_000], timeout: 60_000 });
+
+    // Bonus money is kept apart: the main wallet balance does not include it.
+    expect(await getWalletBalance(apiSdk)).toBe(balanceBefore);
+  });
+
+  test("POST /api/2.0/portal/payment/promocode - Promo code is applied in any letter case", async ({
+    api,
+    request,
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.makeWalletTopUp();
+
+    const { status } = await redeemPromoCode(request, api.tokenStore, "owner", {
+      promocode: PROMO_CODE.toLowerCase(),
+    });
+
+    expect(status).toBe(200);
+    await expect(async () => {
+      const bonusCredits = await getBonusCredits(apiSdk);
+      expect(bonusCredits).toHaveLength(1);
+      expect(bonusCredits[0].credit).toBe(PROMO_AMOUNT);
+    }).toPass({ intervals: [2_000, 5_000, 10_000], timeout: 60_000 });
+  });
+
+  test("POST /api/2.0/portal/payment/promocode - Redeeming the same promo code twice returns 400 promo_already_used", async ({
+    api,
+    request,
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.makeWalletTopUp();
+    const { status: firstStatus } = await redeemPromoCode(
+      request,
+      api.tokenStore,
+      "owner",
+      { promocode: PROMO_CODE },
+    );
+    expect(firstStatus).toBe(200);
+
+    const { status, data } = await redeemPromoCode(
+      request,
+      api.tokenStore,
+      "owner",
+      { promocode: PROMO_CODE },
+    );
+
+    expect(status).toBe(400);
+    expect(data.error.message).toBe("promo_already_used");
+    expect(await getBonusCredits(apiSdk)).toHaveLength(1);
+  });
+
+  test("POST /api/2.0/portal/payment/promocode - Non-existent promo code returns 400", async ({
+    api,
+    request,
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.makeWalletTopUp();
+
+    const { status } = await redeemPromoCode(request, api.tokenStore, "owner", {
+      promocode: `AUTOTEST${apiSdk.faker.generateString(10)}`,
+    });
+
+    expect(status).toBe(400);
+    expect(await getBonusCredits(apiSdk)).toEqual([]);
+  });
+
+  test("POST /api/2.0/portal/payment/promocode - Empty promo code returns 400", async ({
+    api,
+    request,
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.makeWalletTopUp();
+
+    const { status } = await redeemPromoCode(request, api.tokenStore, "owner", {
+      promocode: "",
+    });
+
+    expect(status).toBe(400);
+    expect(await getBonusCredits(apiSdk)).toEqual([]);
+  });
+
+  test("POST /api/2.0/portal/payment/promocode - Request without a body returns 400", async ({
+    api,
+    request,
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.makeWalletTopUp();
+
+    const { status } = await redeemPromoCode(request, api.tokenStore, "owner");
+
+    expect(status).toBe(400);
+    expect(await getBonusCredits(apiSdk)).toEqual([]);
   });
 });

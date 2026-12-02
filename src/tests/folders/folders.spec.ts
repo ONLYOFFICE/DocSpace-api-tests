@@ -5,6 +5,7 @@ import {
   DistributedTaskStatus,
   DocumentBuilderTaskDto,
   EmployeeType,
+  ExternalShareStatus,
   FileShare,
   FilterType,
   FoldersApi,
@@ -6304,6 +6305,123 @@ test.describe("POST /api/2.0/files/folder/{id}/link - Set folder primary externa
     expect(status).toBe(404);
   });
 });
+
+// An update without the stored expirationDate is skipped whole: 200, link still works.
+test.fail(
+  "BUG 85568: PUT /api/2.0/files/folder/{id}/links - Owner revokes a primary link with an expiration date of a folder in a Form filling room",
+  async ({ apiSdk }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const anonApi = apiSdk.forAnonymous();
+    const { data: roomData } = await ownerApi.rooms.createRoom({
+      createRoomRequestDto: {
+        title: "Autotest FFR Folder Link",
+        roomType: RoomType.FillingFormsRoom,
+      },
+    });
+    const { data: folderData } = await ownerApi.folders.createFolder({
+      folderId: roomData.response!.id!,
+      createFolderRequest: { title: "Autotest Linked Folder" },
+    });
+    const folderId = folderData.response!.id!;
+    const { data: linkData } =
+      await ownerApi.folders.setFolderPrimaryExternalLink({
+        id: folderId,
+        folderLinkRequest: {
+          access: FileShare.FillForms,
+          primary: true,
+          expirationDate: new Date(
+            Date.now() + 7 * 24 * 3600 * 1000,
+          ).toISOString() as never,
+        },
+      });
+    const linkId = linkData.response!.sharedLink!.id!;
+    const key = linkData.response!.sharedLink!.requestToken!;
+    const { data: before } = await anonApi.sharing.getExternalShareData({
+      key,
+    });
+    expect(before.response!.status).toBe(ExternalShareStatus.Ok);
+
+    const { status } = await ownerApi.folders.setFolderPrimaryExternalLink({
+      id: folderId,
+      folderLinkRequest: { linkId, access: FileShare.None, primary: true },
+    });
+
+    expect(status).toBe(200);
+    const { data: links } = await ownerApi.folders.getFolderLinks({
+      id: folderId,
+    });
+    expect(
+      (links.response ?? []).map(
+        (l) => (l as { sharedLink?: { id?: string } }).sharedLink?.id,
+      ),
+    ).not.toContain(linkId);
+    const { data: after } = await anonApi.sharing.getExternalShareData({ key });
+    expect(after.response!.status).not.toBe(ExternalShareStatus.Ok);
+  },
+);
+
+// A revoke that carries a new expirationDate is skipped whole: 200, link still works.
+test.fail(
+  "BUG 85568: PUT /api/2.0/files/folder/{id}/links - Owner revokes a folder's primary link in a Form filling room, sending a new expiration date",
+  async ({ apiSdk }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const anonApi = apiSdk.forAnonymous();
+    const { data: roomData } = await ownerApi.rooms.createRoom({
+      createRoomRequestDto: {
+        title: "Autotest FFR Folder Link New Date Revoke",
+        roomType: RoomType.FillingFormsRoom,
+      },
+    });
+    const { data: folderData } = await ownerApi.folders.createFolder({
+      folderId: roomData.response!.id!,
+      createFolderRequest: { title: "Autotest Linked Folder" },
+    });
+    const folderId = folderData.response!.id!;
+    const { data: linkData } =
+      await ownerApi.folders.createFolderPrimaryExternalLink({
+        id: folderId,
+        folderLinkRequest: {
+          access: FileShare.FillForms,
+          internal: false,
+          expirationDate: null as never,
+        },
+      });
+    const link = linkData.response!.sharedLink!;
+    const linkId = link.id!;
+    const key = link.requestToken!;
+    const { data: before } = await anonApi.sharing.getExternalShareData({
+      key,
+    });
+    expect(before.response!.status).toBe(ExternalShareStatus.Ok);
+
+    const { status } = await ownerApi.folders.setFolderPrimaryExternalLink({
+      id: folderId,
+      folderLinkRequest: {
+        linkId,
+        access: FileShare.None,
+        primary: true,
+        internal: false,
+        expirationDate: new Date(
+          Date.now() + 7 * 24 * 3600 * 1000,
+        ).toISOString() as never,
+        title: link.title!,
+        denyDownload: false,
+      },
+    });
+
+    expect(status).toBe(200);
+    const { data: links } = await ownerApi.folders.getFolderLinks({
+      id: folderId,
+    });
+    expect(
+      (links.response ?? []).map(
+        (l) => (l as { sharedLink?: { id?: string } }).sharedLink?.id,
+      ),
+    ).not.toContain(linkId);
+    const { data: after } = await anonApi.sharing.getExternalShareData({ key });
+    expect(after.response!.status).not.toBe(ExternalShareStatus.Ok);
+  },
+);
 
 test.describe("GET /api/2.0/files/folder/{id}/link - Get folder primary external link", () => {
   test("GET /api/2.0/files/folder/{id}/link - Owner gets primary external link for a room", async ({

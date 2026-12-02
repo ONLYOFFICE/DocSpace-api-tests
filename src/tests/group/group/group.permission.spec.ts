@@ -630,6 +630,35 @@ test.describe("PUT /api/2.0/group/{id} - validation and negative cases", () => {
     expect(status).toBe(404);
   });
 
+  // POST rejects a spaces-only groupName with 400 (BUG 81421, fixed),
+  // but PUT has no such check and saves "   " as the group name.
+  test.fail(
+    "BUG 85640: PUT /api/2.0/group/{id} - Owner cannot rename group to spaces-only groupName",
+    async ({ apiSdk }) => {
+      const ownerApi = apiSdk.forRole("owner");
+      const { data: ownerProfile } = await ownerApi.profiles.getSelfProfile();
+      const ownerId = ownerProfile.response!.id!;
+
+      const groupName = apiSdk.faker.generateString(10);
+      const { data: created } = await ownerApi.groupApi.addGroup({
+        groupRequestDto: { groupName, groupManager: ownerId },
+      });
+      const groupId = created.response!.id!;
+
+      const { status } = await ownerApi.groupApi.updateGroup({
+        id: groupId,
+        updateGroupRequest: { groupName: "   ", groupManager: ownerId },
+      });
+
+      expect(status).toBe(400);
+
+      const { data: groupData } = await ownerApi.groupApi.getGroup({
+        id: groupId,
+      });
+      expect(groupData.response?.name).toBe(groupName);
+    },
+  );
+
   test("PUT /api/2.0/group/{id} - Non-existing groupManager is not set as group manager", async ({
     apiSdk,
   }) => {

@@ -3,7 +3,11 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures/index";
 import { faker } from "@faker-js/faker";
-import { EmployeeType, EmployeeStatus } from "@onlyoffice/docspace-api-sdk";
+import {
+  EmployeeType,
+  EmployeeStatus,
+  MessageAction,
+} from "@onlyoffice/docspace-api-sdk";
 import config from "@/config";
 
 type UsersListItem = {
@@ -531,6 +535,67 @@ test.describe("API profiling tests for access rights", () => {
     expect(data.statusCode).toBe(403);
     expect((data as any).error.message).toContain("Access denied"); // TODO(sdk): error field not typed in SDK response wrappers
   });
+
+  // Spec (user-type-permissions): 403, as DELETE /people/:id. Soft status check
+  // so the audit step runs; the owner's real deletion is the positive control.
+  test.fail(
+    "BUG 85573: PUT /people/delete - DocSpace admin cannot delete a disabled DocSpace admin and no deletion is audited",
+    async ({ apiSdk }) => {
+      const ownerApi = apiSdk.forRole("owner");
+      const { data: targetData } = await apiSdk.addMember(
+        "owner",
+        "DocSpaceAdmin",
+      );
+      const targetId = targetData.response!.id!;
+      const targetName = targetData.response!.displayName!;
+      await ownerApi.userStatus.updateUserStatus({
+        status: EmployeeStatus.Terminated,
+        updateMembersRequestDto: { userIds: [targetId], resendAll: false },
+      });
+      const { api: adminApi, data: adminData } =
+        await apiSdk.addAuthenticatedMember("owner", "DocSpaceAdmin");
+      const adminId = adminData.response!.id!;
+      const { data: ownerData } = await ownerApi.profiles.getSelfProfile();
+      const ownerId = ownerData.response!.id!;
+
+      await test.step("DocSpace admin's batch delete of the admin is rejected", async () => {
+        const { status } = await adminApi.profiles.removeUsers({
+          updateMembersRequestDto: { userIds: [targetId] },
+        });
+        expect.soft(status, "rejected as DELETE /people/:id is").toBe(403);
+        const { status: profileStatus } =
+          await ownerApi.profiles.getProfileByUserId({ userId: targetId });
+        expect(profileStatus, "the admin is not deleted").toBe(200);
+      });
+
+      await test.step("Owner deletes the admin for real", async () => {
+        const { status } = await ownerApi.profiles.removeUsers({
+          updateMembersRequestDto: { userIds: [targetId] },
+        });
+        expect(status).toBe(200);
+      });
+
+      const deletionsOfTarget = async () => {
+        const { data } = await ownerApi.auditTrail.getLastAuditEvents();
+        return (data.response ?? []).filter(
+          (e) =>
+            e.actionId === MessageAction.UsersDeleted &&
+            ((e.target ?? []).includes(targetId) ||
+              (e.action ?? "").includes(targetName)),
+        );
+      };
+
+      await test.step("Only the owner's deletion is in the audit trail", async () => {
+        await expect(async () => {
+          const events = await deletionsOfTarget();
+          expect(events.map((e) => e.userId)).toContain(ownerId);
+        }).toPass({ intervals: [1000, 2000, 3000], timeout: 30_000 });
+
+        const events = await deletionsOfTarget();
+        expect(events.map((e) => e.userId)).not.toContain(adminId);
+      });
+    },
+  );
 
   test("DELETE /people/:userIds - Room admin deletes a deactivated room admin", async ({
     apiSdk,
