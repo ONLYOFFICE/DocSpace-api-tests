@@ -8235,11 +8235,15 @@ test.describe("API rooms methods", () => {
         },
       });
 
-      const { status } = await userApi.rooms.getRoomSecurityInfo({
+      const { data, status } = await userApi.rooms.getRoomSecurityInfo({
         id: roomId,
       });
 
       expect(status).toBe(200);
+      const shares = (data as any).response ?? [];
+      // the member sees itself on the list, next to the owner
+      expect(shares.map((share: any) => share.sharedTo?.id)).toContain(userId);
+      expect(shares.length).toBeGreaterThanOrEqual(2);
     });
 
     test("BUG 81787: GET /files/rooms/:id/share - User not invited to room cannot get security info", async ({
