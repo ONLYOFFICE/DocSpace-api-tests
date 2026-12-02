@@ -108,9 +108,14 @@ export async function createOwnerPrivateRoom(apiSdk: ApiSDK, title?: string) {
  * The bytes are not real ciphertext - the portal never reads the content, it
  * only trusts the flag.
  */
-export async function uploadPrivateRoomFile(api: Api, folderId: number) {
+export async function uploadPrivateRoomFile(
+  api: Api,
+  folderId: number,
+  /** A title of the caller's choosing, to put two files of the same name side by side. */
+  title?: string,
+) {
   const bytes = Buffer.alloc(512, 7);
-  const fileName = `${randomUUID()}.docx`;
+  const fileName = title ?? `${randomUUID()}.docx`;
 
   const opened = await api.operations.createUploadSessionInFolder({
     folderId,

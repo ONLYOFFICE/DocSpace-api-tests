@@ -16,6 +16,7 @@ import {
   tryPut,
 } from "@/src/helpers/private-room-arena";
 import { roomState } from "@/src/helpers/private-room-roomkit";
+import { grantKeys, ownRecords } from "@/src/helpers/private-room-keys";
 import { waitForOperation } from "@/src/helpers/wait-for-operation";
 import { Scene } from "@/src/helpers/private-room-isolation";
 
@@ -285,6 +286,20 @@ test.describe("helper self-checks (artificial answers, no portal)", () => {
       { started: { id: "mine" }, failOnError: true },
     );
     expect(single.id).toBe("mine");
+    // `started` that names nothing must never turn into "the newest operation".
+    const foreignDone = opsApi([{ id: "other", finished: true }]);
+    await fails("started is undefined", () =>
+      waitForOperation(foreignDone, { started: undefined }),
+    );
+    await fails("started is an empty list", () =>
+      waitForOperation(foreignDone, { started: [] }),
+    );
+    await fails("started has no id", () =>
+      waitForOperation(foreignDone, { started: { id: null } }),
+    );
+    // Without the option the documented fallback (the newest operation) still works.
+    const fallback = await waitForOperation(foreignDone);
+    expect(fallback.id).toBe("other");
     await fails("single operation with an error", () =>
       waitForOperation(
         opsApi([{ id: "mine", finished: true, error: "boom" }]),
@@ -294,5 +309,69 @@ test.describe("helper self-checks (artificial answers, no portal)", () => {
         },
       ),
     );
+  });
+
+  test("ownRecords / grantKeys - an answer without the documented lists is a broken answer, not 'no records' or 'nobody skipped'", async () => {
+    const who = (info: object | null, status = 200) => ({
+      id: "u1",
+      api: fake({
+        files: { getEncryptionInfo: async () => ans(status, info) },
+      }),
+    });
+    // The documented empty answer is an EMPTY LIST: that is "no records".
+    expect(await ownRecords(who({ fileKeys: [] }), 7)).toEqual([]);
+    await fails("no fileKeys field", () => ownRecords(who({}), 7));
+    await fails("fileKeys null", () => ownRecords(who({ fileKeys: null }), 7));
+    await fails("an error answer", () => ownRecords(who(null, 403), 7));
+    await fails("a record without a wrapped key", () =>
+      ownRecords(
+        who({ fileKeys: [{ userId: "u1", fileId: 7, publicKeyId: "k" }] }),
+        7,
+      ),
+    );
+    await fails("a record of another account", () =>
+      ownRecords(
+        who({
+          fileKeys: [
+            { userId: "u2", fileId: 7, publicKeyId: "k", privateKeyEnc: "x" },
+          ],
+        }),
+        7,
+      ),
+    );
+    await fails("a record of another file", () =>
+      ownRecords(
+        who({
+          fileKeys: [
+            { userId: "u1", fileId: 8, publicKeyId: "k", privateKeyEnc: "x" },
+          ],
+        }),
+        7,
+      ),
+    );
+
+    const grantBy = (answer: object | null, status = 200) =>
+      fake({
+        files: { setEncryptionInfo: async () => ans(status, answer) },
+      });
+    const entry = [{ userId: "u1", privateKeyEnc: "x" }];
+    expect(await grantKeys(grantBy({ skippedUserIds: [] }), 7, entry)).toEqual(
+      [],
+    );
+    await fails("no skippedUserIds field", () =>
+      grantKeys(grantBy({}), 7, entry),
+    );
+    await fails("skippedUserIds null", () =>
+      grantKeys(grantBy({ skippedUserIds: null }), 7, entry),
+    );
+    await fails("somebody skipped without being expected", () =>
+      grantKeys(grantBy({ skippedUserIds: ["u1"] }), 7, entry),
+    );
+    await fails("an error answer", () =>
+      grantKeys(grantBy(null, 403), 7, entry),
+    );
+    expect(
+      await grantKeys(grantBy({ skippedUserIds: ["u1"] }), 7, entry, ["u1"]),
+    ).toEqual(["u1"]);
   });
 });

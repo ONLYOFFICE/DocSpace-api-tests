@@ -10,6 +10,11 @@ export type WaitOptions = {
    * request is never taken for the current one. Without it the newest listed
    * operation is used, which is only safe while the caller has no other
    * operation running.
+   *
+   * Passing the option means "wait for the operation I started": if it names
+   * no operation (the starting call answered nothing, an empty list, or an
+   * entry without an id) the wait fails at once. It never falls back to
+   * whichever operation happens to be newest, which could be somebody else's.
    */
   started?: OperationRef | OperationRef[] | null;
   /** Fail when the operation reports an error (leave it off where the error is the thing under test). */
@@ -26,6 +31,11 @@ export async function waitForOperation(
     .concat(options.started ?? [])
     .map((o) => o.id)
     .filter((id): id is string => !!id);
+  if ("started" in options)
+    expect(
+      ids.length,
+      "started was given but names no operation (the starting call returned none, or one without an id)",
+    ).toBeGreaterThan(0);
 
   await expect(async () => {
     const { data, status } = await operations.getOperationStatuses();
