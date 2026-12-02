@@ -144,6 +144,27 @@ test.describe("POST /api/2.0/settings/roomquotasettings - Owner saves room quota
       ),
     ).toBe(true);
   });
+
+  test.fail(
+    "BUG 85646: POST /api/2.0/settings/roomquotasettings - Owner cannot set defaultQuota larger than total storage",
+    async ({ apiSdk, paymentsApi }) => {
+      await paymentsApi.setupPayment();
+      const ownerApi = apiSdk.forRole("owner");
+
+      const { data: quotaData } = await ownerApi.portalQuota.getPortalQuota();
+      const maxTotalSize = quotaData.response!.maxTotalSize!;
+      expect(maxTotalSize).toBeGreaterThan(0);
+
+      const { status } = await ownerApi.settingsQuota.saveRoomQuotaSettings({
+        quotaSettingsRequestDto: {
+          enableQuota: true,
+          defaultQuota: maxTotalSize * 2,
+        },
+      });
+
+      expect(status).toBe(400);
+    },
+  );
 });
 
 test.describe("POST /api/2.0/settings/roomquotasettings - DocSpaceAdmin saves room quota settings", () => {

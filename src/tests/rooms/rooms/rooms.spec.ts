@@ -8235,11 +8235,15 @@ test.describe("API rooms methods", () => {
         },
       });
 
-      const { status } = await userApi.rooms.getRoomSecurityInfo({
+      const { data, status } = await userApi.rooms.getRoomSecurityInfo({
         id: roomId,
       });
 
       expect(status).toBe(200);
+      const shares = (data as any).response ?? [];
+      // the member sees itself on the list, next to the owner
+      expect(shares.map((share: any) => share.sharedTo?.id)).toContain(userId);
+      expect(shares.length).toBeGreaterThanOrEqual(2);
     });
 
     test("BUG 81787: GET /files/rooms/:id/share - User not invited to room cannot get security info", async ({
@@ -8603,6 +8607,25 @@ test.describe("API rooms methods", () => {
       });
       expect(status).toBe(404);
       expect(data.statusCode).toBe(404);
+    });
+
+    test("GET /files/rooms/:id/share - Negative count returns 400", async ({
+      apiSdk,
+    }) => {
+      const ownerApi = apiSdk.forRole("owner");
+      const { data: roomData } = await ownerApi.rooms.createRoom({
+        createRoomRequestDto: {
+          title: "Autotest Share Negative Count",
+          roomType: RoomType.CustomRoom,
+        },
+      });
+      const roomId = roomData.response!.id!;
+
+      const { status } = await ownerApi.rooms.getRoomSecurityInfo({
+        id: roomId,
+        count: -1,
+      });
+      expect(status).toBe(400);
     });
 
     // BUG 81790 confirmed by design: room id is not always numeric — a
