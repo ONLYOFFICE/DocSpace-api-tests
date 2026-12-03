@@ -520,6 +520,25 @@ test.describe("API privacyroom methods", () => {
       const after = await owner.privacyroom.getUserKeys();
       expect(after.data.count).toBe(0);
     });
+
+    // BUG 85680: POST /api/2.0/privacyroom/keys - Invalid encryption key data is accepted without server-side validation
+    test.fail(
+      "BUG 85680: POST /api/2.0/privacyroom/keys - Key data that is not a valid encryption key is rejected with 400",
+      async ({ apiSdk }) => {
+        const owner = apiSdk.forRole("owner");
+
+        const { status } = await owner.privacyroom.setKeys({
+          encryptionKeyRequestDto: {
+            publicKey: "FAKE_DATA",
+            privateKeyEnc: "FAKE_DATA",
+          },
+        });
+
+        const after = await owner.privacyroom.getUserKeys();
+        expect(after.data.count).toBe(0);
+        expect(status).toBe(400);
+      },
+    );
   });
 
   test.describe("PUT /api/2.0/privacyroom/keys - replaceKey", () => {
@@ -809,6 +828,33 @@ test.describe("API privacyroom methods", () => {
         expect(status).toBe(400);
       });
     }
+
+    // BUG 85680: PUT /api/2.0/privacyroom/keys - Stored key can be replaced with invalid encryption key data
+    test.fail(
+      "BUG 85680: PUT /api/2.0/privacyroom/keys - Replacing the key with data that is not a valid encryption key is rejected with 400",
+      async ({ apiSdk }) => {
+        const owner = apiSdk.forRole("owner");
+        const publicKey = "orig-pk-" + apiSdk.faker.generateString(12);
+        const privateKeyEnc = "orig-prv-" + apiSdk.faker.generateString(12);
+        const created = await owner.privacyroom.setKeys({
+          encryptionKeyRequestDto: { publicKey, privateKeyEnc },
+        });
+        expect(created.data.count).toBe(1);
+
+        const { status } = await owner.privacyroom.replaceKey({
+          encryptionKeyRequestDto: {
+            publicKey: "FAKE_DATA",
+            privateKeyEnc: "FAKE_DATA",
+          },
+        });
+
+        const after = await owner.privacyroom.getUserKeys();
+        expect(after.data.count).toBe(1);
+        expect(after.data.response![0].publicKey).toBe(publicKey);
+        expect(after.data.response![0].privateKeyEnc).toBe(privateKeyEnc);
+        expect(status).toBe(400);
+      },
+    );
 
     test("PUT /api/2.0/privacyroom/keys - A body-less request must not wipe the stored key", async ({
       apiSdk,
