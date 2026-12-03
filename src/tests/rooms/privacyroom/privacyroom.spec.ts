@@ -521,9 +521,9 @@ test.describe("API privacyroom methods", () => {
       expect(after.data.count).toBe(0);
     });
 
-    // BUG XXXXX: POST /api/2.0/privacyroom/keys - Invalid encryption key data is accepted without server-side validation
+    // BUG 85680: POST /api/2.0/privacyroom/keys - Invalid encryption key data is accepted without server-side validation
     test.fail(
-      "BUG XXXXX: POST /api/2.0/privacyroom/keys - Key data that is not a valid encryption key is rejected with 400",
+      "BUG 85680: POST /api/2.0/privacyroom/keys - Key data that is not a valid encryption key is rejected with 400",
       async ({ apiSdk }) => {
         const owner = apiSdk.forRole("owner");
 
@@ -829,9 +829,9 @@ test.describe("API privacyroom methods", () => {
       });
     }
 
-    // BUG XXXXX: PUT /api/2.0/privacyroom/keys - Stored key can be replaced with invalid encryption key data
+    // BUG 85680: PUT /api/2.0/privacyroom/keys - Stored key can be replaced with invalid encryption key data
     test.fail(
-      "BUG XXXXX: PUT /api/2.0/privacyroom/keys - Replacing the key with data that is not a valid encryption key is rejected with 400",
+      "BUG 85680: PUT /api/2.0/privacyroom/keys - Replacing the key with data that is not a valid encryption key is rejected with 400",
       async ({ apiSdk }) => {
         const owner = apiSdk.forRole("owner");
         const publicKey = "orig-pk-" + apiSdk.faker.generateString(12);
