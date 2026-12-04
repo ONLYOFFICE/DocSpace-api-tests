@@ -778,6 +778,76 @@ test.describe("GET /api/2.0/files/rooms/:id/news - Core semantics", () => {
   });
 });
 
+test.describe("GET /api/2.0/files/rooms/:id/news - Archive and restore", () => {
+  // BUG XXXXX: GET /files/rooms/:id/news - New files are reset after the room is archived and restored
+  test.fail(
+    "BUG XXXXX: GET /files/rooms/:id/news - New files stay new after the room is archived and restored",
+    async ({ apiSdk }) => {
+      const ownerApi = apiSdk.forRole("owner");
+      const { data: roomData } = await ownerApi.rooms.createRoom({
+        createRoomRequestDto: {
+          title: "Autotest News Archive Restore",
+          roomType: RoomType.CustomRoom,
+        },
+      });
+      const roomId = roomData.response!.id!;
+
+      const { api: userApi, data: userData } =
+        await apiSdk.addAuthenticatedMember("owner", "User");
+      const userId = userData.response!.id!;
+
+      await ownerApi.rooms.setRoomSecurity({
+        id: roomId,
+        roomInvitationRequest: {
+          invitations: [{ id: userId, access: FileShare.ContentCreator }],
+          notify: false,
+        },
+      });
+
+      await ownerApi.rooms.getRoomInfo({ id: roomId });
+
+      const fileTitles = [
+        "Autotest News Archive File 1.docx",
+        "Autotest News Archive File 2.docx",
+        "Autotest News Archive File 3.docx",
+      ];
+      for (const title of fileTitles) {
+        const { status } = await userApi.files.createFile({
+          folderId: roomId,
+          createFileRequest: { title },
+        });
+        expect(status).toBe(200);
+      }
+
+      // The owner must not open the room from here on: opening it marks the news as read.
+      const { data: before } = await ownerApi.rooms.getNewRoomItems({
+        id: roomId,
+      });
+      expect(titlesOf(before.response).sort()).toEqual([...fileTitles].sort());
+
+      const { status: archiveStatus } = await ownerApi.rooms.archiveRoom({
+        id: roomId,
+        archiveRoomRequest: { deleteAfter: false },
+      });
+      expect(archiveStatus).toBe(200);
+      await waitForOperation(ownerApi.operations);
+
+      const { status: unarchiveStatus } = await ownerApi.rooms.unarchiveRoom({
+        id: roomId,
+      });
+      expect(unarchiveStatus).toBe(200);
+      await waitForOperation(ownerApi.operations);
+
+      const { data: after, status } = await ownerApi.rooms.getNewRoomItems({
+        id: roomId,
+      });
+
+      expect(status).toBe(200);
+      expect(titlesOf(after.response).sort()).toEqual([...fileTitles].sort());
+    },
+  );
+});
+
 test.describe("GET /api/2.0/files/rooms/:id/news - Cross-check with folder endpoint", () => {
   test("Both endpoints return empty for an empty room", async ({ apiSdk }) => {
     const ownerApi = apiSdk.forRole("owner");
