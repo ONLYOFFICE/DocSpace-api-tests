@@ -1,6 +1,7 @@
 import { test } from "@/src/fixtures";
 import { expect } from "@playwright/test";
 import {
+  PromoCodeStatus,
   TenantWalletService,
   type PaymentApi,
   type ServicePriceDto,
@@ -16,7 +17,7 @@ import {
   PROMO_AMOUNT,
   PROMO_CODE,
   PROMO_CURRENCY,
-  getBonusCredits,
+  getBonusLots,
   getWalletBalance,
   redeemPromoCode,
 } from "@/src/helpers/promocode";
@@ -3381,144 +3382,158 @@ test.describe("GET /api/2.0/portal/payment/accounting/prices/{serviceName}", () 
 
 test.describe("POST /api/2.0/portal/payment/promocode", () => {
   test("BUG 85527: POST /api/2.0/portal/payment/promocode - Free portal without a linked card cannot redeem a promo code returns 404", async ({
-    api,
-    request,
     apiSdk,
   }) => {
-    const { status } = await redeemPromoCode(request, api.tokenStore, "owner", {
-      promocode: PROMO_CODE,
-    });
+    const { status } = await redeemPromoCode(apiSdk, "owner", PROMO_CODE);
 
     expect(status).toBe(404);
-    expect(await getBonusCredits(apiSdk)).toEqual([]);
+    expect(await getBonusLots(apiSdk)).toEqual([]);
   });
 
-  test("POST /api/2.0/portal/payment/promocode - Payer redeems a promo code and it is credited to the bonus sub-account", async ({
-    api,
-    request,
+  test("POST /api/2.0/portal/payment/promocode - Payer redeems a promo code and it is credited to the bonus balance", async ({
     apiSdk,
     paymentsApi,
   }) => {
     await paymentsApi.makeWalletTopUp();
     const balanceBefore = await getWalletBalance(apiSdk);
-    expect(await getBonusCredits(apiSdk)).toEqual([]);
+    expect(await getBonusLots(apiSdk)).toEqual([]);
 
-    const { status, data } = await redeemPromoCode(
-      request,
-      api.tokenStore,
-      "owner",
-      { promocode: PROMO_CODE },
-    );
+    const { status, data } = await redeemPromoCode(apiSdk, "owner", PROMO_CODE);
 
     expect(status).toBe(200);
-    expect(data.response.status).toBe("Completed");
-    expect(data.response.amount).toBe(PROMO_AMOUNT);
-    expect(data.response.currency).toBe(PROMO_CURRENCY);
+    expect(data.response!.status).toBe(PromoCodeStatus.Completed);
+    expect(data.response!.amount).toBe(PROMO_AMOUNT);
+    expect(data.response!.currency).toBe(PROMO_CURRENCY);
 
-    await expect(async () => {
-      const bonusCredits = await getBonusCredits(apiSdk);
-      expect(bonusCredits).toHaveLength(1);
-      expect(bonusCredits[0].credit).toBe(PROMO_AMOUNT);
-      expect(bonusCredits[0].currency).toBe(PROMO_CURRENCY);
-      expect(bonusCredits[0].sources).toHaveLength(1);
-      expect(bonusCredits[0].sources[0].isBonus).toBe(true);
-      expect(bonusCredits[0].sources[0].amount).toBe(PROMO_AMOUNT);
-    }).toPass({ intervals: [2_000, 5_000, 10_000], timeout: 60_000 });
+    const lots = await getBonusLots(apiSdk);
+    expect(lots).toHaveLength(1);
+    expect(lots[0].amount).toBe(PROMO_AMOUNT);
+    expect(lots[0].remaining).toBe(PROMO_AMOUNT);
+    expect(lots[0].currency).toBe(PROMO_CURRENCY);
 
     // Bonus money is kept apart: the main wallet balance does not include it.
     expect(await getWalletBalance(apiSdk)).toBe(balanceBefore);
   });
 
   test("POST /api/2.0/portal/payment/promocode - Promo code is applied in any letter case", async ({
-    api,
-    request,
     apiSdk,
     paymentsApi,
   }) => {
     await paymentsApi.makeWalletTopUp();
 
-    const { status } = await redeemPromoCode(request, api.tokenStore, "owner", {
-      promocode: PROMO_CODE.toLowerCase(),
-    });
+    const { status } = await redeemPromoCode(
+      apiSdk,
+      "owner",
+      PROMO_CODE.toLowerCase(),
+    );
 
     expect(status).toBe(200);
-    await expect(async () => {
-      const bonusCredits = await getBonusCredits(apiSdk);
-      expect(bonusCredits).toHaveLength(1);
-      expect(bonusCredits[0].credit).toBe(PROMO_AMOUNT);
-    }).toPass({ intervals: [2_000, 5_000, 10_000], timeout: 60_000 });
+    const lots = await getBonusLots(apiSdk);
+    expect(lots).toHaveLength(1);
+    expect(lots[0].amount).toBe(PROMO_AMOUNT);
   });
 
   test("POST /api/2.0/portal/payment/promocode - Redeeming the same promo code twice returns 400 promo_already_used", async ({
-    api,
-    request,
     apiSdk,
     paymentsApi,
   }) => {
     await paymentsApi.makeWalletTopUp();
     const { status: firstStatus } = await redeemPromoCode(
-      request,
-      api.tokenStore,
+      apiSdk,
       "owner",
-      { promocode: PROMO_CODE },
+      PROMO_CODE,
     );
     expect(firstStatus).toBe(200);
 
-    const { status, data } = await redeemPromoCode(
-      request,
-      api.tokenStore,
-      "owner",
-      { promocode: PROMO_CODE },
-    );
+    const { status, data } = await redeemPromoCode(apiSdk, "owner", PROMO_CODE);
 
     expect(status).toBe(400);
-    expect(data.error.message).toBe("promo_already_used");
-    expect(await getBonusCredits(apiSdk)).toHaveLength(1);
+    expect((data as any).error.message).toBe("promo_already_used");
+    expect(await getBonusLots(apiSdk)).toHaveLength(1);
   });
 
   test("POST /api/2.0/portal/payment/promocode - Non-existent promo code returns 400", async ({
-    api,
-    request,
     apiSdk,
     paymentsApi,
   }) => {
     await paymentsApi.makeWalletTopUp();
 
-    const { status } = await redeemPromoCode(request, api.tokenStore, "owner", {
-      promocode: `AUTOTEST${apiSdk.faker.generateString(10)}`,
-    });
+    const { status } = await redeemPromoCode(
+      apiSdk,
+      "owner",
+      `AUTOTEST${apiSdk.faker.generateString(10)}`,
+    );
 
     expect(status).toBe(400);
-    expect(await getBonusCredits(apiSdk)).toEqual([]);
+    expect(await getBonusLots(apiSdk)).toEqual([]);
   });
 
   test("POST /api/2.0/portal/payment/promocode - Empty promo code returns 400", async ({
-    api,
-    request,
     apiSdk,
     paymentsApi,
   }) => {
     await paymentsApi.makeWalletTopUp();
 
-    const { status } = await redeemPromoCode(request, api.tokenStore, "owner", {
-      promocode: "",
-    });
+    const { status } = await redeemPromoCode(apiSdk, "owner", "");
 
     expect(status).toBe(400);
-    expect(await getBonusCredits(apiSdk)).toEqual([]);
+    expect(await getBonusLots(apiSdk)).toEqual([]);
   });
 
   test("POST /api/2.0/portal/payment/promocode - Request without a body returns 400", async ({
-    api,
-    request,
     apiSdk,
     paymentsApi,
   }) => {
     await paymentsApi.makeWalletTopUp();
 
-    const { status } = await redeemPromoCode(request, api.tokenStore, "owner");
+    const { status } = await redeemPromoCode(apiSdk, "owner");
 
     expect(status).toBe(400);
-    expect(await getBonusCredits(apiSdk)).toEqual([]);
+    expect(await getBonusLots(apiSdk)).toEqual([]);
+  });
+
+  test("GET /api/2.0/portal/payment/customer/goodwill - Every redeemed time-limited promo code is listed with its expiry date", async ({
+    apiSdk,
+    paymentsApi,
+  }) => {
+    const codes = [
+      "TEST1USD1DAY1",
+      "TEST1USD1DAY2",
+      "TEST1USD1DAY3",
+      "TEST1USD1DAY4",
+      "TEST1USD1DAY5",
+    ];
+    // The SDK types the date as ApiDateTime, the server sends a plain string.
+    const expiryDay = (value: unknown) =>
+      String((value as { utcTime?: string })?.utcTime ?? value).slice(0, 10);
+
+    await paymentsApi.makeWalletTopUp();
+
+    const redeemedExpiryDays: string[] = [];
+    for (const code of codes) {
+      const { status, data } = await redeemPromoCode(apiSdk, "owner", code);
+      expect(status, `redeem ${code}`).toBe(200);
+      expect(data.response!.amount).toBe(PROMO_AMOUNT);
+      expect(data.response!.expiresAt).toBeTruthy();
+      redeemedExpiryDays.push(expiryDay(data.response!.expiresAt));
+    }
+
+    const lots = await getBonusLots(apiSdk);
+    expect(lots).toHaveLength(codes.length);
+    for (const lot of lots) {
+      expect(lot.amount).toBe(PROMO_AMOUNT);
+      expect(lot.remaining).toBe(PROMO_AMOUNT);
+      expect(lot.currency).toBe(PROMO_CURRENCY);
+      expect(lot.expiresAt).toBeTruthy();
+    }
+
+    // All five expire on the same day, so that day's total is the sum of all of them.
+    const lotExpiryDays = lots.map((lot) => expiryDay(lot.expiresAt));
+    expect(new Set(lotExpiryDays).size).toBe(1);
+    expect(lotExpiryDays[0]).toBe(redeemedExpiryDays[0]);
+    const expiringOnThatDay = lots
+      .filter((lot) => expiryDay(lot.expiresAt) === lotExpiryDays[0])
+      .reduce((sum, lot) => sum + lot.remaining!, 0);
+    expect(expiringOnThatDay).toBe(codes.length * PROMO_AMOUNT);
   });
 });

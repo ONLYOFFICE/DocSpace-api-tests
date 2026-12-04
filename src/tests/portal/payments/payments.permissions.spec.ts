@@ -8,7 +8,7 @@ import {
 import { AiProfiles } from "@/src/helpers/ai-profiles";
 import {
   PROMO_CODE,
-  getBonusCredits,
+  getBonusLots,
   redeemPromoCode,
 } from "@/src/helpers/promocode";
 import { ApiSDK } from "@/src/services/api-sdk";
@@ -2914,8 +2914,6 @@ test.describe("GET /api/2.0/portal/payment/accounting/prices/{serviceName} - per
 
 test.describe("POST /api/2.0/portal/payment/promocode - access control", () => {
   test("BUG 85531: POST /api/2.0/portal/payment/promocode - DocSpaceAdmin cannot redeem a promo code when Owner is the payer returns 403", async ({
-    api,
-    request,
     apiSdk,
     paymentsApi,
   }) => {
@@ -2923,88 +2921,63 @@ test.describe("POST /api/2.0/portal/payment/promocode - access control", () => {
     await apiSdk.addAuthenticatedMember("owner", "DocSpaceAdmin");
 
     const { status } = await redeemPromoCode(
-      request,
-      api.tokenStore,
+      apiSdk,
       "docSpaceAdmin",
-      {
-        promocode: PROMO_CODE,
-      },
+      PROMO_CODE,
     );
 
     expect(status).toBe(403);
-    expect(await getBonusCredits(apiSdk)).toEqual([]);
+    expect(await getBonusLots(apiSdk)).toEqual([]);
   });
 
   test("POST /api/2.0/portal/payment/promocode - Anonymous cannot redeem a promo code returns 401", async ({
-    api,
-    request,
     apiSdk,
     paymentsApi,
   }) => {
     await paymentsApi.makeWalletTopUp();
 
-    const { status } = await redeemPromoCode(
-      request,
-      api.tokenStore,
-      "anonymous",
-      { promocode: PROMO_CODE },
-    );
+    const { status } = await redeemPromoCode(apiSdk, "anonymous", PROMO_CODE);
 
     expect(status).toBe(401);
-    expect(await getBonusCredits(apiSdk)).toEqual([]);
+    expect(await getBonusLots(apiSdk)).toEqual([]);
   });
 
   test("POST /api/2.0/portal/payment/promocode - RoomAdmin cannot redeem a promo code returns 403", async ({
-    api,
-    request,
     apiSdk,
     paymentsApi,
   }) => {
     await paymentsApi.makeWalletTopUp();
     await apiSdk.addAuthenticatedMember("owner", "RoomAdmin");
 
-    const { status } = await redeemPromoCode(
-      request,
-      api.tokenStore,
-      "roomAdmin",
-      { promocode: PROMO_CODE },
-    );
+    const { status } = await redeemPromoCode(apiSdk, "roomAdmin", PROMO_CODE);
 
     expect(status).toBe(403);
-    expect(await getBonusCredits(apiSdk)).toEqual([]);
+    expect(await getBonusLots(apiSdk)).toEqual([]);
   });
 
   test("POST /api/2.0/portal/payment/promocode - User cannot redeem a promo code returns 403", async ({
-    api,
-    request,
     apiSdk,
     paymentsApi,
   }) => {
     await paymentsApi.makeWalletTopUp();
     await apiSdk.addAuthenticatedMember("owner", "User");
 
-    const { status } = await redeemPromoCode(request, api.tokenStore, "user", {
-      promocode: PROMO_CODE,
-    });
+    const { status } = await redeemPromoCode(apiSdk, "user", PROMO_CODE);
 
     expect(status).toBe(403);
-    expect(await getBonusCredits(apiSdk)).toEqual([]);
+    expect(await getBonusLots(apiSdk)).toEqual([]);
   });
 
   test("POST /api/2.0/portal/payment/promocode - Guest cannot redeem a promo code returns 403", async ({
-    api,
-    request,
     apiSdk,
     paymentsApi,
   }) => {
     await paymentsApi.makeWalletTopUp();
     await apiSdk.addAuthenticatedMember("owner", "Guest");
 
-    const { status } = await redeemPromoCode(request, api.tokenStore, "guest", {
-      promocode: PROMO_CODE,
-    });
+    const { status } = await redeemPromoCode(apiSdk, "guest", PROMO_CODE);
 
     expect(status).toBe(403);
-    expect(await getBonusCredits(apiSdk)).toEqual([]);
+    expect(await getBonusLots(apiSdk)).toEqual([]);
   });
 });
