@@ -105,4 +105,35 @@ test.describe("Portal Guests — Sharing Link", () => {
     expect(() => new URL(data.response!)).not.toThrow();
     expect(new URL(data.response!).pathname).toMatch(/^\/s\//);
   });
+
+  test("GET /api/2.0/people/guests/{userid}/share - a target that is not a guest is refused with 400", async ({
+    apiSdk,
+  }) => {
+    const { data: userData } = await apiSdk.addMember("owner", "User");
+    const userId = userData.response!.id!;
+
+    const { data, status } = await apiSdk
+      .forRole("owner")
+      .portalGuests.getGuestSharingLink({ userId });
+
+    expect(status).toBe(400);
+    expect((data as { error?: { message?: string } }).error?.message).toBe(
+      "User is not a guest",
+    );
+  });
+
+  test("GET /api/2.0/people/guests/{userid}/share - an unknown user id is refused with 404", async ({
+    apiSdk,
+  }) => {
+    const { data, status } = await apiSdk
+      .forRole("owner")
+      .portalGuests.getGuestSharingLink({
+        userId: "00000000-0000-0000-0000-000000000000",
+      });
+
+    expect(status).toBe(404);
+    expect((data as { error?: { message?: string } }).error?.message).toBe(
+      "User not found",
+    );
+  });
 });

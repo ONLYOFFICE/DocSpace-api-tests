@@ -1,6 +1,8 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures";
 import type { AiSettingsDto, SettingsApi } from "@onlyoffice/docspace-api-sdk";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 import { UserType } from "@/src/services/api-sdk";
 import { AiSettings, type AiUserConfig } from "@/src/helpers/ai-settings";
 import { setPortalAiAccess } from "@/src/helpers/ai-access";
@@ -1115,5 +1117,27 @@ test.describe("AI services management - the payer boundary", () => {
         `${label} as DocSpaceAdmin while the owner is the payer`,
       ).toBe(403);
     }
+  });
+});
+
+test.describe("AI access change is recorded in the audit trail", () => {
+  test("POST /api/2.0/settings/ai-access - Disabling AI access records an AIAccessDisabled audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+
+    // AI access is on by default, so turning it off is the real change.
+    const { status } = await ownerApi.commonSettings.setTenantAiAccessSettings({
+      tenantAiAccessSettingsRequestDto: { enabled: false },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.AIAccessDisabled,
+        }),
+      MessageAction.AIAccessDisabled,
+    );
   });
 });

@@ -1,5 +1,7 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures/index";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 const QUOTA_MINIMAL_BYTES = 104857600; // 100 MB (QuotaPlan.Minimal)
 const DEFAULT_QUOTA_USER_BYTES = 524288000; // 500 MB (DefaultQuota.User)
@@ -229,5 +231,31 @@ test.describe("PUT /people/resetquota - Reset user quota", () => {
     expect(data.response![1].quotaLimit).toBe(DEFAULT_QUOTA_USER_BYTES);
     expect(data.response![2].isCollaborator).toBe(true);
     expect(data.response![2].quotaLimit).toBe(DEFAULT_QUOTA_USER_BYTES);
+  });
+});
+
+test.describe("Per-user quota change is recorded in the audit trail", () => {
+  test("PUT /api/2.0/people/userquota - Changing a user quota records a CustomQuotaPerUserChanged audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const { data: member } = await apiSdk.addMember("owner", "User");
+    const userId = member.response!.id!;
+
+    const { status } = await ownerApi.peopleQuota.updateUserQuota({
+      updateMembersQuotaRequestDto: {
+        userIds: [userId],
+        quota: QUOTA_MINIMAL_BYTES,
+      },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.CustomQuotaPerUserChanged,
+        }),
+      MessageAction.CustomQuotaPerUserChanged,
+    );
   });
 });

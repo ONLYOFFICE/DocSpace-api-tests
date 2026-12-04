@@ -1,5 +1,7 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures/index";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 test.describe("GET /api/2.0/settings/greetingsettings - Get greeting settings", () => {
   test("GET /api/2.0/settings/greetingsettings - Owner gets greeting settings", async ({
@@ -258,5 +260,28 @@ test.describe("POST /api/2.0/settings/greetingsettings/restore - Restore greetin
       expect(status).toBe(200);
       expect(data.response).toBe(true);
     });
+  });
+});
+
+test.describe("POST /api/2.0/settings/greetingsettings - audit trail", () => {
+  test("POST /api/2.0/settings/greetingsettings - Saving the greeting records a GreetingSettingsUpdated audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+
+    const title = `Autotest greeting ${apiSdk.faker.generateString(8)}`;
+
+    const { status } = await ownerApi.greetingSettings.saveGreetingSettings({
+      greetingSettingsRequestDto: { title },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.GreetingSettingsUpdated,
+        }),
+      MessageAction.GreetingSettingsUpdated,
+    );
   });
 });

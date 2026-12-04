@@ -1781,3 +1781,21 @@ test.describe("POST /api/2.0/people - files parameter SSRF", () => {
     expect((data as any).error.message).toContain("Access denied");
   });
 });
+
+test.describe("POST /api/2.0/people - invitation link validation", () => {
+  // The link is checked before anything is created.
+  test("POST /people - An invalid invitation-link key is refused with 403", async ({
+    apiSdk,
+  }) => {
+    const { data, status } = await apiSdk.forRole("owner").profiles.addMember({
+      memberRequestDto: {
+        ...apiSdk.faker.generateUser(),
+        fromInviteLink: true,
+        key: "invalid-confirm-key-00000000-0000-0000-0000-000000000000",
+      },
+    } as any);
+
+    expect(status).toBe(403);
+    expect((data as any).error.message).toContain("Access denied");
+  });
+});

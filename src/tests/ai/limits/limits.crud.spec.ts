@@ -17,6 +17,8 @@ import {
   scopeName,
   updateLimit,
 } from "@/src/helpers/service-limits";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 // Create / read / update / delete of the spending limits on the AI services,
 // with every write proved by a later read. These tests spend nothing: a limit is
@@ -468,5 +470,71 @@ test.describe("Service limits - delete", () => {
     });
     expect(status).toBe(404);
     expect(errorMessage(data)).toBe("Service limit could not be found");
+  });
+});
+
+test.describe("Service-limit lifecycle is recorded in the audit trail", () => {
+  test("POST /portal/payment/servicelimit - Creating a limit records a CustomerServiceLimitCreated audit event", async ({
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await provisionBilling(paymentsApi);
+    const payment = apiSdk.forRole("owner").payment;
+    const { data: user } = await apiSdk.addMember("owner", "User");
+    const userId = user.response!.id!;
+
+    await createCustom(payment, userId, 1, LimitPeriod.Week);
+
+    await expectActionRecorded(
+      () =>
+        apiSdk.forRole("owner").auditTrail.getAuditEventsByFilter({
+          action: MessageAction.CustomerServiceLimitCreated,
+        }),
+      MessageAction.CustomerServiceLimitCreated,
+    );
+  });
+
+  test("PUT /portal/payment/servicelimit - Updating a limit records a CustomerServiceLimitUpdated audit event", async ({
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await provisionBilling(paymentsApi);
+    const payment = apiSdk.forRole("owner").payment;
+    const { data: user } = await apiSdk.addMember("owner", "User");
+    const userId = user.response!.id!;
+
+    const created = await createCustom(payment, userId, 1, LimitPeriod.Week);
+
+    await updateLimit(payment, { id: created.id!, amountValue: 2 });
+
+    await expectActionRecorded(
+      () =>
+        apiSdk.forRole("owner").auditTrail.getAuditEventsByFilter({
+          action: MessageAction.CustomerServiceLimitUpdated,
+        }),
+      MessageAction.CustomerServiceLimitUpdated,
+    );
+  });
+
+  test("DELETE /portal/payment/servicelimit - Deleting a limit records a CustomerServiceLimitDeleted audit event", async ({
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await provisionBilling(paymentsApi);
+    const payment = apiSdk.forRole("owner").payment;
+    const { data: user } = await apiSdk.addMember("owner", "User");
+    const userId = user.response!.id!;
+
+    const created = await createCustom(payment, userId, 1, LimitPeriod.Week);
+
+    await deleteLimit(payment, created.id!);
+
+    await expectActionRecorded(
+      () =>
+        apiSdk.forRole("owner").auditTrail.getAuditEventsByFilter({
+          action: MessageAction.CustomerServiceLimitDeleted,
+        }),
+      MessageAction.CustomerServiceLimitDeleted,
+    );
   });
 });

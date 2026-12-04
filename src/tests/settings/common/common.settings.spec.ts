@@ -1,5 +1,7 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures/index";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 import { DeepLinkHandlingMode, FolderType } from "@onlyoffice/docspace-api-sdk";
 
@@ -523,7 +525,8 @@ test.describe("GET /api/2.0/settings/payment - Get payment settings", () => {
     expect(typeof data.response?.salesEmail).toBe("string");
     expect(typeof data.response?.buyUrl).toBe("string");
     expect(typeof data.response?.standalone).toBe("boolean");
-    expect(typeof data.response?.max).toBe("number");
+    // Default quantity cap, unless overridden by `core:payment:max-quantity`.
+    expect(data.response?.max).toBe(999);
     expect(data.response?.currentLicense).toBeDefined();
     expect(typeof data.response?.currentLicense.trial).toBe("boolean");
     expect(typeof data.response?.currentLicense.dueDate).toBe("string");
@@ -544,7 +547,7 @@ test.describe("GET /api/2.0/settings/payment - Get payment settings", () => {
     expect(typeof data.response?.salesEmail).toBe("string");
     expect(typeof data.response?.buyUrl).toBe("string");
     expect(typeof data.response?.standalone).toBe("boolean");
-    expect(typeof data.response?.max).toBe("number");
+    expect(data.response?.max).toBe(999);
     expect(data.response?.currentLicense).toBeDefined();
     expect(typeof data.response?.currentLicense.trial).toBe("boolean");
     expect(typeof data.response?.currentLicense.dueDate).toBe("string");
@@ -824,6 +827,54 @@ test.describe("GET /api/2.0/settings/invitationsettings - Get the user invitatio
 
     expect(status).toBe(200);
   });
+
+  test("A conditional request that echoes Last-Modified is answered 304 until the settings change", async ({
+    apiSdk,
+  }) => {
+    const token = apiSdk.tokenStore.getToken("owner");
+    const url = `${apiSdk.tokenStore.portalBaseUrl}/api/2.0/settings/invitationsettings`;
+
+    const first = await apiSdk.request.get(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(first.status()).toBe(200);
+    const lastModified = first.headers()["last-modified"];
+    expect(
+      lastModified,
+      "the response carries a Last-Modified header",
+    ).toBeTruthy();
+
+    const conditional = await apiSdk.request.get(url, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "If-Modified-Since": lastModified,
+      },
+    });
+    expect(conditional.status()).toBe(304);
+    expect(await conditional.text()).toBe("");
+
+    // Reverse control: after a change the old value no longer matches.
+    // Last-Modified has one-second precision, hence the pause.
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    const { status: updateStatus } = await apiSdk
+      .forRole("owner")
+      .commonSettings.updateInvitationSettings({
+        tenantUserInvitationSettingsRequestDto: {
+          allowInvitingMembers: true,
+          allowInvitingGuests: false,
+        },
+      });
+    expect(updateStatus).toBe(200);
+
+    const stale = await apiSdk.request.get(url, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "If-Modified-Since": lastModified,
+      },
+    });
+    expect(stale.status()).toBe(200);
+    expect(stale.headers()["last-modified"]).not.toBe(lastModified);
+  });
 });
 
 test.describe("PUT /api/2.0/settings/invitationsettings - Update the user invitation settings", () => {
@@ -930,5 +981,66 @@ test.describe("GET /api/2.0/settings/timezones - Get time zones", () => {
         displayName: expect.any(String),
       }),
     );
+  });
+});
+
+test.describe("Color theme change is recorded in the audit trail", () => {
+  test("PUT /api/2.0/settings/colortheme - Selecting a color theme records a ColorThemeChanged audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+
+    // A fresh portal has built-in theme 1 selected; switch to built-in 2.
+    const { data, status } = await ownerApi.commonSettings.savePortalColorTheme(
+      { customColorThemesSettingsRequestDto: { selected: 2 } },
+    );
+    expect(status).toBe(200);
+    expect(data.response!.selected).toBe(2);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.ColorThemeChanged,
+        }),
+      MessageAction.ColorThemeChanged,
+    );
+  });
+});
+
+test.describe("Default start-page setting change is recorded in the audit trail", () => {
+  test("PUT /api/2.0/settings/defaultfolder - Saving the default folder records a DefaultStartPageSettingsUpdated audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+
+    const { status } = await ownerApi.commonSettings.saveDefaultFolder({
+      defaultProductRequestDto: { defaultFolderType: FolderType.VirtualRooms },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.DefaultStartPageSettingsUpdated,
+        }),
+      MessageAction.DefaultStartPageSettingsUpdated,
+    );
+  });
+});
+
+test.describe("GET /api/2.0/settings/colortheme - defaults", () => {
+  test("GET /api/2.0/settings/colortheme - A fresh portal ships six built-in themes with the lowest id selected", async ({
+    apiSdk,
+  }) => {
+    const { data, status } = await apiSdk
+      .forRole("owner")
+      .commonSettings.getPortalColorTheme();
+
+    expect(status).toBe(200);
+    const themes = data.response!.themes!;
+    expect(themes.length).toBe(6);
+    const minId = Math.min(...themes.map((t) => t.id!));
+    expect(data.response!.selected).toBe(minId);
+    expect(data.response!.limit).toBeGreaterThanOrEqual(0);
   });
 });

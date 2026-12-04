@@ -1,5 +1,7 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures/index";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 test.describe("GET /api/2.0/settings/userquotasettings - get user quota settings", () => {
   test("GET /api/2.0/settings/userquotasettings - Owner gets user quota settings", async ({
@@ -268,5 +270,51 @@ test.describe("POST /api/2.0/settings/aiagentquotasettings - DocSpaceAdmin saves
         new Date(data.response?.lastModified as unknown as string).getTime(),
       ),
     ).toBe(true);
+  });
+});
+
+test.describe("Per-room quota setting change is recorded in the audit trail", () => {
+  test("POST /api/2.0/settings/roomquotasettings - Setting a per-room quota records a QuotaPerRoomChanged audit event", async ({
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.setupPayment();
+    const ownerApi = apiSdk.forRole("owner");
+
+    const { status } = await ownerApi.settingsQuota.saveRoomQuotaSettings({
+      quotaSettingsRequestDto: { enableQuota: true, defaultQuota: 1073741824 },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.QuotaPerRoomChanged,
+        }),
+      MessageAction.QuotaPerRoomChanged,
+    );
+  });
+});
+
+test.describe("Per-AI-agent quota setting change is recorded in the audit trail", () => {
+  test("POST /api/2.0/settings/aiagentquotasettings - Setting a per-AI-agent quota records a QuotaPerAiAgentChanged audit event", async ({
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.setupPayment();
+    const ownerApi = apiSdk.forRole("owner");
+
+    const { status } = await ownerApi.settingsQuota.saveAiAgentQuotaSettings({
+      quotaSettingsRequestDto: { enableQuota: true, defaultQuota: 1073741824 },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.QuotaPerAiAgentChanged,
+        }),
+      MessageAction.QuotaPerAiAgentChanged,
+    );
   });
 });

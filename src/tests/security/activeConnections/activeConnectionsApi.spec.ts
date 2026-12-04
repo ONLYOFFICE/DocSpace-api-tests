@@ -1,5 +1,7 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 test.describe("GET /api/2.0/security/activeconnections", () => {
   test("GET /api/2.0/security/activeconnections - Owner gets active connections list", async ({
@@ -470,5 +472,58 @@ test.describe("PUT /api/2.0/security/activeconnections/logoutallexceptthis", () 
     expect(status).toBe(200);
     expect(data.count).toBe(1);
     expect(typeof data.response).toBe("string");
+  });
+});
+
+test.describe("Logging out a connection is recorded in the audit trail", () => {
+  test("PUT /api/2.0/security/activeconnections/logout/{loginEventId} - Logging out records a UserLogoutActiveConnection audit event", async ({
+    apiSdk,
+  }) => {
+    await apiSdk.addAuthenticatedMember("owner", "User");
+
+    const { data: connections } = await apiSdk
+      .forRole("user")
+      .activeConnections.getAllActiveConnections();
+    const loginEventId = connections.response!.items![0].id;
+
+    const { status } = await apiSdk
+      .forRole("user")
+      .activeConnections.logOutActiveConnection({ loginEventId });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        apiSdk.forRole("owner").auditTrail.getAuditEventsByFilter({
+          action: MessageAction.UserLogoutActiveConnection,
+        }),
+      MessageAction.UserLogoutActiveConnection,
+    );
+  });
+
+  test("PUT /api/2.0/security/activeconnections/logoutall/{userId} - Logging out another user's connections records a UserLogoutActiveConnectionsForUser audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    // The member signs in, so there is a connection to log out.
+    const { data: member } = await apiSdk.addAuthenticatedMember(
+      "owner",
+      "User",
+    );
+    const userId = member.response!.id!;
+
+    const { status } =
+      await ownerApi.activeConnections.logOutAllActiveConnectionsForUser({
+        userId,
+      });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.UserLogoutActiveConnectionsForUser,
+        }),
+      MessageAction.UserLogoutActiveConnectionsForUser,
+      userId,
+    );
   });
 });

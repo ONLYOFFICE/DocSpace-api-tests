@@ -11,6 +11,46 @@ test.describe("GET /api/2.0/portal - permissions", () => {
 
     expect(status).toBe(401);
   });
+
+  test("GET /api/2.0/portal - Owner gets the full portal record", async ({
+    apiSdk,
+  }) => {
+    const { data, status } = await apiSdk
+      .forRole("owner")
+      .portalSettings.getPortalInformation();
+
+    expect(status).toBe(200);
+    // The whole record: fields only the full branch fills.
+    const record = data.response as any;
+    expect(record.tenantId).toBeGreaterThan(0);
+    for (const field of [
+      "tenantAlias",
+      "ownerId",
+      "language",
+      "timeZone",
+      "creationDateTime",
+      "lastModified",
+    ])
+      expect(record[field], field).toBeTruthy();
+  });
+
+  test("GET /api/2.0/portal - User without portal-settings right gets only tenantId", async ({
+    apiSdk,
+  }) => {
+    await apiSdk.addAuthenticatedMember("owner", "User");
+
+    const { data, status } = await apiSdk
+      .forRole("user")
+      .portalSettings.getPortalInformation();
+
+    expect(status).toBe(200);
+    // Only `tenantId` is filled; no text field of the full record leaks.
+    const record = data.response as any;
+    expect(record.tenantId).toBeGreaterThan(0);
+    for (const field of ["tenantAlias", "name", "language", "timeZone"])
+      expect(record[field], field).toBeFalsy();
+    expect(record.trustedDomains ?? []).toEqual([]);
+  });
 });
 
 test.describe("POST /api/2.0/portal/suspend - permissions", () => {

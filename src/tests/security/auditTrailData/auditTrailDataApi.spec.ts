@@ -3,6 +3,7 @@ import { test } from "@/src/fixtures/index";
 import {
   DistributedTaskStatus,
   DocumentBuilderTaskDto,
+  MessageAction,
   RoomType,
 } from "@onlyoffice/docspace-api-sdk";
 
@@ -493,5 +494,37 @@ test.describe("GET /api/2.0/security/audit/mappers", () => {
 
     expect(status).toBe(200);
     expect(data.response).toBeDefined();
+  });
+});
+
+test.describe("GET /api/2.0/security/audit/events/filter - event context", () => {
+  test("GET /api/2.0/security/audit/events/filter - A room action's event carries 'Rooms: {title}' in its context", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const title = `Autotest Ctx ${apiSdk.faker.generateString(8)}`;
+
+    const { data: room, status } = await ownerApi.rooms.createRoom({
+      createRoomRequestDto: { title, roomType: RoomType.CustomRoom },
+    });
+    expect(status).toBe(200);
+    const roomId = String(room.response!.id!);
+
+    let event: { context?: string } | undefined;
+    await expect
+      .poll(async () => {
+        const { data } = await ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.RoomCreated,
+        });
+        event = (data.response ?? []).find((e) =>
+          ((e as { target?: unknown[] }).target ?? [])
+            .map(String)
+            .includes(roomId),
+        ) as { context?: string } | undefined;
+        return !!event;
+      })
+      .toBe(true);
+
+    expect(event!.context).toBe(`Rooms: ${title}`);
   });
 });

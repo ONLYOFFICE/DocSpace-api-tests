@@ -1,6 +1,8 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures/index";
 import { faker } from "@faker-js/faker";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 import config from "@/config";
 
 test.describe("API email methods", () => {
@@ -230,6 +232,28 @@ test.describe("API email methods", () => {
     expect(data.statusCode).toBe(200);
     expect(data.response).toBe(
       "The email change instructions have been successfully sent",
+    );
+  });
+
+  test("POST /people/email - Sending instructions records a UserSentEmailChangeInstructions audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const { data: member } = await apiSdk.addMember("owner", "User");
+    const userId = member.response!.id!;
+
+    const { status } = await ownerApi.email.sendEmailChangeInstructions({
+      updateMemberRequestDto: { userId, email: faker.internet.email() },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.UserSentEmailChangeInstructions,
+        }),
+      MessageAction.UserSentEmailChangeInstructions,
+      userId,
     );
   });
 });

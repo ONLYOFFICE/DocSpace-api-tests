@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures/index";
-import { SortOrder } from "@onlyoffice/docspace-api-sdk";
+import { MessageAction, SortOrder } from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 test.describe("POST /api/2.0/group - Add a new group", () => {
   test("POST /api/2.0/group - Owner creates group with required fields only", async ({
@@ -3334,5 +3335,99 @@ test.describe("POST /api/2.0/group/{id}/members - Replace group members", () => 
       await ownerApi.profiles.getProfileByUserId({ userId: oldMemberId });
     expect(status).toBe(200);
     expect(profile.response?.id).toBe(oldMemberId);
+  });
+});
+
+test.describe("Group lifecycle changes are recorded in the audit trail", () => {
+  test("POST /api/2.0/group - Creating a group records a GroupCreated audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const { data: ownerProfile } = await ownerApi.profiles.getSelfProfile();
+    const ownerId = ownerProfile.response!.id!;
+
+    const { data: created, status: createStatus } =
+      await ownerApi.groupApi.addGroup({
+        groupRequestDto: {
+          groupName: apiSdk.faker.generateString(10),
+          groupManager: ownerId,
+        },
+      });
+    expect(createStatus).toBe(200);
+    const groupId = created.response!.id!;
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.GroupCreated,
+        }),
+      MessageAction.GroupCreated,
+      groupId,
+    );
+  });
+
+  test("PUT /api/2.0/group/{id} - Renaming a group records a GroupUpdated audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const { data: ownerProfile } = await ownerApi.profiles.getSelfProfile();
+    const ownerId = ownerProfile.response!.id!;
+
+    const { data: created, status: createStatus } =
+      await ownerApi.groupApi.addGroup({
+        groupRequestDto: {
+          groupName: apiSdk.faker.generateString(10),
+          groupManager: ownerId,
+        },
+      });
+    expect(createStatus).toBe(200);
+    const groupId = created.response!.id!;
+
+    const { status: updateStatus } = await ownerApi.groupApi.updateGroup({
+      id: groupId,
+      updateGroupRequest: { groupName: apiSdk.faker.generateString(10) },
+    });
+    expect(updateStatus).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.GroupUpdated,
+        }),
+      MessageAction.GroupUpdated,
+      groupId,
+    );
+  });
+
+  test("DELETE /api/2.0/group/{id} - Deleting a group records a GroupDeleted audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const { data: ownerProfile } = await ownerApi.profiles.getSelfProfile();
+    const ownerId = ownerProfile.response!.id!;
+
+    const { data: created, status: createStatus } =
+      await ownerApi.groupApi.addGroup({
+        groupRequestDto: {
+          groupName: apiSdk.faker.generateString(10),
+          groupManager: ownerId,
+        },
+      });
+    expect(createStatus).toBe(200);
+    const groupId = created.response!.id!;
+
+    const { status: deleteStatus } = await ownerApi.groupApi.deleteGroup({
+      id: groupId,
+    });
+    expect(deleteStatus).toBe(204);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.GroupDeleted,
+        }),
+      MessageAction.GroupDeleted,
+      groupId,
+    );
   });
 });

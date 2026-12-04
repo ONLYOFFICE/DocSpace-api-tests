@@ -922,4 +922,18 @@ test.describe("TFA actions are recorded in the audit trail / login history", () 
       MessageAction.UserDisconnectedTfaApp,
     );
   });
+
+  test("Linking a TFA app records a UserConnectedTfaApp audit event", async ({
+    apiSdk,
+  }) => {
+    await linkTfaApp(apiSdk, "owner");
+
+    await expectActionRecorded(
+      () =>
+        apiSdk.forRole("owner").auditTrail.getAuditEventsByFilter({
+          action: MessageAction.UserConnectedTfaApp,
+        }),
+      MessageAction.UserConnectedTfaApp,
+    );
+  });
 });

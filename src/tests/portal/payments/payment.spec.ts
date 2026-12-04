@@ -3057,6 +3057,36 @@ test.describe("POST /api/2.0/portal/payment/deposit", () => {
 
     expect(status).toBe(400);
   });
+
+  test("POST /api/2.0/portal/payment/deposit - The amount is capped at 999999 per call", async ({
+    apiSdk,
+  }) => {
+    // A fresh portal has no customer, so nothing is charged: the top of the
+    // range passes validation and stops at the customer check.
+    const deposit = (amount: number) =>
+      apiSdk.forRole("owner").payment.topUpDeposit({
+        topUpDepositRequestDto: { amount, currency: "USD" },
+      });
+
+    expect((await deposit(999_999)).status).toBe(404);
+    expect((await deposit(1_000_000)).status).toBe(400);
+  });
+});
+
+test.describe("GET /api/2.0/portal/payment/customer/deposits/{id}/invoice", () => {
+  test("GET /api/2.0/portal/payment/customer/deposits/{id}/invoice - Unknown deposit id is not found", async ({
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.makeWalletTopUp();
+
+    const { data, status } = await apiSdk
+      .forRole("owner")
+      .payment.getDepositInvoice({ id: 99999999 });
+
+    expect(status).toBe(404);
+    expect((data as any)?.error?.message).toBe("Invoice could not be found");
+  });
 });
 
 test.describe("PUT /api/2.0/portal/payment/update", () => {

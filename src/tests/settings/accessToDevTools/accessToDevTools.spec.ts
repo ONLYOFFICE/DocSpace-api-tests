@@ -1,5 +1,7 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures/index";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 test.describe("GET /api/2.0/settings/devtoolsaccess", () => {
   test("GET /api/2.0/settings/devtoolsaccess - Owner gets dev tools access settings", async ({
@@ -85,5 +87,32 @@ test.describe("GET /api/2.0/settings/devtoolsaccess", () => {
 
     expect(status).toBe(200);
     expect(data.response?.limitedAccessForUsers).toBe(true);
+  });
+});
+
+test.describe("POST /api/2.0/settings/devtoolsaccess - audit trail", () => {
+  test("POST /api/2.0/settings/devtoolsaccess - Changing the setting records a DevToolsAccessSettingsChanged audit event", async ({
+    apiSdk,
+  }) => {
+    const owner = apiSdk.forRole("owner");
+
+    const { status } =
+      await owner.securityAccessToDevTools.setTenantDevToolsAccessSettings({
+        tenantDevToolsAccessSettingsRequestDto: { limitedAccessForUsers: true },
+      });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        owner.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.DevToolsAccessSettingsChanged,
+        }),
+      MessageAction.DevToolsAccessSettingsChanged,
+    );
+
+    // Leave the portal in its default (unrestricted) state.
+    await owner.securityAccessToDevTools.setTenantDevToolsAccessSettings({
+      tenantDevToolsAccessSettingsRequestDto: { limitedAccessForUsers: false },
+    });
   });
 });

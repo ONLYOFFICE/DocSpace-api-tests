@@ -630,6 +630,24 @@ test.describe("GET /api/2.0/settings/notification/channels - Owner gets notifica
     expect((data.response as any).channels[0].name).toBeDefined();
     expect(typeof (data.response as any).channels[0].isEnabled).toBe("boolean");
   });
+
+  test("GET /api/2.0/settings/notification/channels - Push is not one of the listed channels", async ({
+    apiSdk,
+  }) => {
+    const { data, status } = await apiSdk
+      .forRole("owner")
+      .notifications.getNotificationChannels();
+
+    expect(status).toBe(200);
+    const names = ((data.response as any).channels as { name?: string }[]).map(
+      (c) => c.name,
+    );
+    // Only the notify-service senders are listed: e-mail always, Telegram
+    // when the installation is configured with it. Nothing else, so no push.
+    expect(names).toContain("email.sender");
+    for (const name of names)
+      expect(["email.sender", "telegram.sender"]).toContain(name);
+  });
 });
 
 test.describe("GET /api/2.0/settings/notification/channels - DocSpaceAdmin gets notification channels", () => {

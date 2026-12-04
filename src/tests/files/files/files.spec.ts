@@ -1095,6 +1095,21 @@ test.describe("PUT /files/file/:fileId - Update file", () => {
     );
   });
 
+  test("POST /files/@my/file - A title of exactly 166 characters is refused on create with 400", async ({
+    apiSdk,
+  }) => {
+    const { data, status } = await apiSdk
+      .forRole("owner")
+      .files.createFileInMyDocuments({
+        createFileRequest: { title: "A".repeat(166) },
+      });
+
+    expect(status).toBe(400);
+    expect(JSON.stringify((data as any).response ?? data)).toContain(
+      "maximum length of 165",
+    );
+  });
+
   test("BUG 80773: PUT /files/file/:fileId - lastVersion equal to current version returns 500 instead of 400", async ({
     apiSdk,
   }) => {

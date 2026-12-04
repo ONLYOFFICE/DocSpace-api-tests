@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures";
-import { RoomType } from "@onlyoffice/docspace-api-sdk";
+import { MessageAction, RoomType } from "@onlyoffice/docspace-api-sdk";
 import {
   DAY_MS,
   createKey,
@@ -8,6 +8,7 @@ import {
   findKey,
   toTime,
 } from "@/src/helpers/api-keys";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 test.describe("POST /api/2.0/keys - scenarios", () => {
   test("POST /api/2.0/keys - User API key with accounts permissions cannot access GET /api/2.0/people", async ({
@@ -344,6 +345,41 @@ test.describe("PUT /api/2.0/keys/{keyId} - permissions are applied to requests",
         updateApiKeyRequest: { permissions: ["rooms:read"] },
       });
       expect((await createRoom("Denied B")).status).toBe(403);
+    });
+  });
+
+  test("GET/POST /files/@my - the files scope reads with files:read and writes only with files:write", async ({
+    apiSdk,
+  }) => {
+    const owner = apiSdk.forRole("owner");
+    const readKey = await createKey(owner, {
+      name: "Autotest files:read",
+      permissions: ["files:read"],
+    });
+    const writeKey = await createKey(owner, {
+      name: "Autotest files:write",
+      permissions: ["files:read", "files:write"],
+    });
+    const asRead = apiSdk.forApiKey(readKey.key!);
+    const asWrite = apiSdk.forApiKey(writeKey.key!);
+
+    await test.step("files:read reaches a GET route", async () => {
+      expect((await asRead.folders.getMyFolder()).status).toBe(200);
+    });
+
+    await test.step("files:read is refused on a write route", async () => {
+      const { status } = await asRead.files.createFileInMyDocuments({
+        createFileRequest: { title: "Denied by a read-only key" },
+      });
+      expect(status).toBe(403);
+    });
+
+    await test.step("files:write may write", async () => {
+      const { data, status } = await asWrite.files.createFileInMyDocuments({
+        createFileRequest: { title: "Allowed by a write key" },
+      });
+      expect(status).toBe(200);
+      expect(data.response!.title).toBe("Allowed by a write key.docx");
     });
   });
 
@@ -722,5 +758,68 @@ test.describe("Key lifecycle", () => {
       expect(update.status).toBe(200);
       expect((await findKey(user, userKey.id))?.name).toBe("Autotest by owner");
     });
+  });
+});
+
+test.describe("API key changes are recorded in the audit trail", () => {
+  test("POST /api/2.0/keys - Creating an API key records an ApiKeyCreated audit event", async ({
+    apiSdk,
+  }) => {
+    const owner = apiSdk.forRole("owner");
+    const key = await createKey(owner, { name: "Autotest audit create" });
+
+    await expectActionRecorded(
+      () =>
+        owner.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.ApiKeyCreated,
+        }),
+      MessageAction.ApiKeyCreated,
+      key.id!,
+    );
+
+    await owner.apiKeys.deleteApiKey({ keyId: key.id! });
+  });
+
+  test("PUT /api/2.0/keys/{keyId} - Updating an API key records an ApiKeyUpdated audit event", async ({
+    apiSdk,
+  }) => {
+    const owner = apiSdk.forRole("owner");
+    const key = await createKey(owner, { name: "Autotest audit update" });
+
+    const { status } = await owner.apiKeys.updateApiKey({
+      keyId: key.id!,
+      updateApiKeyRequest: { name: "Autotest audit update 2" },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        owner.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.ApiKeyUpdated,
+        }),
+      MessageAction.ApiKeyUpdated,
+      key.id!,
+    );
+
+    await owner.apiKeys.deleteApiKey({ keyId: key.id! });
+  });
+
+  test("DELETE /api/2.0/keys/{keyId} - Deleting an API key records an ApiKeyDeleted audit event", async ({
+    apiSdk,
+  }) => {
+    const owner = apiSdk.forRole("owner");
+    const key = await createKey(owner, { name: "Autotest audit delete" });
+
+    const { status } = await owner.apiKeys.deleteApiKey({ keyId: key.id! });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        owner.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.ApiKeyDeleted,
+        }),
+      MessageAction.ApiKeyDeleted,
+      key.id!,
+    );
   });
 });
