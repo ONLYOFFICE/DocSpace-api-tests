@@ -779,9 +779,9 @@ test.describe("GET /api/2.0/files/rooms/:id/news - Core semantics", () => {
 });
 
 test.describe("GET /api/2.0/files/rooms/:id/news - Archive and restore", () => {
-  // BUG XXXXX: GET /files/rooms/:id/news - New files are reset after the room is archived and restored
+  // BUG 85717: GET /files/rooms/:id/news - New files are reset after the room is archived and restored
   test.fail(
-    "BUG XXXXX: GET /files/rooms/:id/news - New files stay new after the room is archived and restored",
+    "BUG 85717: GET /files/rooms/:id/news - New files stay new after the room is archived and restored",
     async ({ apiSdk }) => {
       const ownerApi = apiSdk.forRole("owner");
       const { data: roomData } = await ownerApi.rooms.createRoom({
