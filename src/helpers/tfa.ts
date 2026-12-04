@@ -166,15 +166,24 @@ export async function resetTfaAfterTest(apiSdk: ApiSDK) {
 export async function expectActionRecorded(
   fetchEvents: () => Promise<{
     status: number;
-    data: { response?: Array<{ actionId?: number }> };
+    data: { response?: Array<{ actionId?: number; target?: unknown }> };
   }>,
   actionId: number,
+  // When given, the event must also name this id among its targets.
+  targetId?: string | number,
 ) {
   await expect
     .poll(async () => {
       const { status, data } = await fetchEvents();
       if (status !== 200) return false;
-      return data.response?.some((e) => e.actionId === actionId) ?? false;
+      return (
+        data.response?.some(
+          (e) =>
+            e.actionId === actionId &&
+            (targetId === undefined ||
+              JSON.stringify(e.target ?? "").includes(String(targetId))),
+        ) ?? false
+      );
     })
     .toBe(true);
 }

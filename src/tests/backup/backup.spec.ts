@@ -10,9 +10,11 @@ import {
   BackupStorageType,
   BackupsCountResultDto,
   DistributedTaskStatus,
+  MessageAction,
   RoomType,
   ScheduleDto,
 } from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 import config from "@/config";
 import { disableWalletService } from "@/src/helpers/wallet-services";
 import {
@@ -1050,6 +1052,8 @@ test.describe("GET /api/2.0/backup/getbackuphistory - Get backup history", () =>
       expect(record.storageType).toBe(BackupStorageType.DataStore);
       expect(record.createdOn).toBeTruthy();
       expect(record.expiresOn).toBeTruthy();
+      // `<alias>_<yyyy-MM-dd>_<HH-mm-ss>.<ext>`; the extension varies.
+      expect(record.fileName).toMatch(/_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\./);
     });
   });
 
@@ -4549,6 +4553,34 @@ test.describe("POST /api/2.0/backup/startbackup - Backup lifecycle and concurren
     const { data: after } = await backup.getBackupSchedule();
     expect(after.response).toEqual(scheduled.response);
     await expectQueueNotStuck(backup);
+  });
+});
+
+test.describe("A completed backup is recorded in the audit trail", () => {
+  test("POST /api/2.0/backup/startbackup - A completed backup records a BackupCompleted audit event", async ({
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.setupPayment();
+    const ownerApi = apiSdk.forRole("owner");
+
+    const { status } = await ownerApi.backup.startBackup({
+      startBackupRequestDto: { storageType: BackupStorageType.DataStore },
+    });
+    expect(status).toBe(200);
+
+    await expect(async () => {
+      const { data } = await ownerApi.backup.getBackupProgress();
+      expect(data.response!.isCompleted).toBe(true);
+    }).toPass({ intervals: [2_000, 5_000, 10_000], timeout: 60_000 });
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.BackupCompleted,
+        }),
+      MessageAction.BackupCompleted,
+    );
   });
 });
 

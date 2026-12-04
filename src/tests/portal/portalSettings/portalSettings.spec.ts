@@ -1,5 +1,7 @@
 import { test } from "@/src/fixtures";
 import { expect } from "@playwright/test";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 // The following endpoints cannot be automated without email interception infrastructure (e.g. Mailhog/Mailpit):
 //
@@ -125,6 +127,24 @@ test.describe("POST /api/2.0/portal/suspend", () => {
       .portalSettings.sendSuspendInstructions();
 
     expect(status).toBe(200);
+  });
+
+  // The call only emails the owner; the portal is not deactivated.
+  test("POST /api/2.0/portal/suspend - Sending instructions records an OwnerSentPortalDeactivationInstructions audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+
+    const { status } = await ownerApi.portalSettings.sendSuspendInstructions();
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.OwnerSentPortalDeactivationInstructions,
+        }),
+      MessageAction.OwnerSentPortalDeactivationInstructions,
+    );
   });
 });
 

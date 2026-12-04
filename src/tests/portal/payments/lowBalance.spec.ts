@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
 import config from "@/config";
 import {
   LOW_BALANCE_THRESHOLD,
@@ -7,6 +8,7 @@ import {
   getWalletBalance,
   getWalletTopUpSettings,
 } from "@/src/helpers/wallet-services";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 // "Low-balance warnings, affecting AI services among others": under $1 the client
 // shows a banner — one wording for the Payer, another for the remaining admins —
@@ -380,5 +382,30 @@ test.describe("GET /api/2.0/portal/payment/subscription/balance", () => {
 
     expect(status).toBe(402);
     expect(data.response).toBeUndefined();
+  });
+});
+
+test.describe("Wallet top-up settings change is recorded in the audit trail", () => {
+  test("POST /api/2.0/portal/payment/topupsettings - Saving the settings records a CustomerWalletTopUpSettingsUpdated audit event", async ({
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.makeWalletTopUp();
+    const ownerApi = apiSdk.forRole("owner");
+
+    const { status } = await ownerApi.payment.setTenantWalletSettings({
+      tenantWalletSettingsRequestDto: {
+        settings: { enabled: true, minBalance: 5, upToBalance: 6 },
+      },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.CustomerWalletTopUpSettingsUpdated,
+        }),
+      MessageAction.CustomerWalletTopUpSettingsUpdated,
+    );
   });
 });

@@ -1,9 +1,11 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures/index";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
 import {
   s3AuthServiceDto,
   invalidMysqlSettings,
 } from "@/src/helpers/auth-services";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 // TODO: add tests for other auth services (Box, Dropbox, Google Drive, OneDrive, etc.)
 
@@ -152,5 +154,28 @@ test.describe("POST /api/2.0/settings/authservice", () => {
 
     expect(status).toBe(200);
     expect(data.response).toBe(true);
+  });
+});
+
+test.describe("Authorization keys change is recorded in the audit trail", () => {
+  test("POST /api/2.0/settings/authservice - Saving auth keys records an AuthorizationKeysSetting audit event", async ({
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.setupPayment();
+    const ownerApi = apiSdk.forRole("owner");
+
+    const { status } = await ownerApi.settingsAuthorization.saveAuthKeys({
+      saveAuthKeysRequestDto: s3AuthServiceDto,
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.AuthorizationKeysSetting,
+        }),
+      MessageAction.AuthorizationKeysSetting,
+    );
   });
 });

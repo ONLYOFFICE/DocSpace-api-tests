@@ -1,6 +1,10 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures/index";
-import { TenantTrustedDomainsType } from "@onlyoffice/docspace-api-sdk";
+import {
+  MessageAction,
+  TenantTrustedDomainsType,
+} from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 test.describe("POST /api/2.0/settings/messages/enable - Enable admin message settings", () => {
   test("POST /api/2.0/settings/messages/enable - Owner enables admin message settings", async ({
@@ -233,4 +237,80 @@ test.describe("POST /api/2.0/settings/sendjoininvite - Send join invite mail", (
       expect(typeof (data.response as unknown as string)).toBe("string");
     },
   );
+});
+
+test.describe("Administrator-message setting change is recorded in the audit trail", () => {
+  test("POST /api/2.0/settings/messagesettings - Toggling the setting records an AdministratorMessageSettingsUpdated audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+
+    const { status } =
+      await ownerApi.settingsMessages.enableAdminMessageSettings({
+        turnOnAdminMessageSettingsRequestDto: { turnOn: true },
+      });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.AdministratorMessageSettingsUpdated,
+        }),
+      MessageAction.AdministratorMessageSettingsUpdated,
+    );
+  });
+});
+
+test.describe("Trusted-mail-domain setting change is recorded in the audit trail", () => {
+  test("POST /api/2.0/settings/maildomainsettings - Saving the setting records a TrustedMailDomainSettingsUpdated audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+
+    const { status } = await ownerApi.commonSettings.saveMailDomainSettings({
+      mailDomainSettingsRequestDto: {
+        type: TenantTrustedDomainsType.All,
+        domains: [],
+        inviteUsersAsVisitors: true,
+      },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.TrustedMailDomainSettingsUpdated,
+        }),
+      MessageAction.TrustedMailDomainSettingsUpdated,
+    );
+  });
+});
+
+test.describe("POST /api/2.0/settings/sendadmmail - audit trail", () => {
+  test("POST /api/2.0/settings/sendadmmail - Sending an admin message records a ContactAdminMailSent audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+
+    // The endpoint is served only while the administrator-message feature is on.
+    await ownerApi.settingsMessages.enableAdminMessageSettings({
+      turnOnAdminMessageSettingsRequestDto: { turnOn: true },
+    });
+
+    const { status } = await ownerApi.settingsMessages.sendAdminMail({
+      adminMessageSettingsRequestDto: {
+        email: "autotest@example.com",
+        message: "Autotest admin message",
+      },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.ContactAdminMailSent,
+        }),
+      MessageAction.ContactAdminMailSent,
+    );
+  });
 });

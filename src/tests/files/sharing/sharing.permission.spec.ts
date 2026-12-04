@@ -2115,6 +2115,40 @@ test.describe("GET /api/2.0/files/share - getExternalShareData permissions", () 
     expect(data.response!.isRoomMember).toBe(false);
   });
 
+  test("GET /api/2.0/files/share - An anonymous visitor resolving a room link gets isRoom and the room id", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const { data: roomData } = await ownerApi.rooms.createRoom({
+      createRoomRequestDto: {
+        title: "Autotest External Share Anonymous",
+        roomType: RoomType.CustomRoom,
+      },
+    });
+    const roomId = roomData.response!.id!;
+
+    const { data: linkData } = await ownerApi.rooms.getRoomsPrimaryExternalLink(
+      {
+        id: roomId,
+      },
+    );
+    const requestToken = linkData.response!.sharedLink!.requestToken!;
+
+    const { data, status } = await apiSdk
+      .forAnonymous()
+      .sharing.getExternalShareData({
+        key: requestToken,
+        folderId: String(roomId),
+      });
+
+    expect(status).toBe(200);
+    expect(data.response!.isAuthenticated).toBe(false);
+    expect((data.response as { isRoom?: boolean }).isRoom).toBe(true);
+    expect(String((data.response as { entityId?: unknown }).entityId)).toBe(
+      String(roomId),
+    );
+  });
+
   test("GET /api/2.0/files/share - User (room member) can resolve room external link: isRoomMember=true", async ({
     apiSdk,
   }) => {
@@ -2212,5 +2246,38 @@ test.describe("GET /api/2.0/files/share - getExternalShareData permissions", () 
 
     expect(status).toBe(200);
     expect(data.response!.isAuthenticated).toBe(false);
+  });
+});
+
+test.describe("POST /api/2.0/files/owner - a User cannot become a room owner", () => {
+  test("POST /api/2.0/files/owner - Handing a room to a plain User is refused with 403", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const { data: member } = await apiSdk.addMember("owner", "User");
+    const userId = member.response!.id!;
+
+    const { data: room, status: roomStatus } = await ownerApi.rooms.createRoom({
+      createRoomRequestDto: {
+        title: `Autotest owner-to-user ${apiSdk.faker.generateString(6)}`,
+        roomType: RoomType.CustomRoom,
+      },
+    });
+    expect(roomStatus).toBe(200);
+    const roomId = room.response!.id!;
+
+    const { status } = await ownerApi.sharing.changeFileOwner({
+      changeOwnerRequestDto: {
+        userId,
+        folderIds: [roomId as unknown as object],
+      },
+    });
+
+    expect(status).toBe(403);
+
+    // The refusal changes nothing: the room still belongs to the owner.
+    const { data: self } = await ownerApi.profiles.getSelfProfile();
+    const { data: after } = await ownerApi.rooms.getRoomInfo({ id: roomId });
+    expect(after.response!.createdBy!.id).toBe(self.response!.id);
   });
 });

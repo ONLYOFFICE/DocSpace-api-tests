@@ -283,3 +283,28 @@ test.describe("DELETE /api/2.0/settings/security/loginsettings - Restore default
     });
   });
 });
+
+test.describe("Login settings change is recorded in the audit trail", () => {
+  test("PUT /api/2.0/settings/security/loginsettings - Updating login settings records a LoginSettingsUpdated audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+
+    const { status } = await ownerApi.loginSettings.updateLoginSettings({
+      loginSettingsRequestDto: {
+        attemptCount: 3,
+        blockTime: 15,
+        checkPeriod: 60,
+      },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.LoginSettingsUpdated,
+        }),
+      MessageAction.LoginSettingsUpdated,
+    );
+  });
+});

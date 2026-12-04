@@ -1651,6 +1651,7 @@ test.describe("API rooms methods", () => {
         expect(info.response!.watermark?.text).toBe("Secret");
         expect(info.response!.watermark?.additions).toBe(2);
         expect(info.response!.watermark?.rotate).toBe(45);
+        expect(info.response!.watermark?.imageScale).toBe(50);
         expect(data.response!.watermark?.text).toBe("Secret");
       });
 
@@ -22708,5 +22709,55 @@ test.describe("Room state after operations and refusals", () => {
     });
     expect(infoStatus).toBe(404);
     expect(await roomIds(apiSdk, SearchArea.Active)).not.toContain(roomId);
+  });
+});
+
+test.describe("Access priority: a direct share outranks a group share", () => {
+  test("GET /files/rooms/{id} - A member's direct Read outranks their group's Editing", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const { api: userApi, data: userData } =
+      await apiSdk.addAuthenticatedMember("owner", "User");
+    const userId = userData.response!.id!;
+
+    const { data: groupData } = await ownerApi.groupApi.addGroup({
+      groupRequestDto: {
+        groupName: apiSdk.faker.generateString(10),
+        groupManager: userId,
+        members: [userId],
+      },
+    });
+    const groupId = groupData.response!.id!;
+
+    const { data: roomData, status: roomStatus } =
+      await ownerApi.rooms.createRoom({
+        createRoomRequestDto: {
+          title: `Autotest access priority ${apiSdk.faker.generateString(6)}`,
+          roomType: RoomType.CustomRoom,
+        },
+      });
+    expect(roomStatus).toBe(200);
+    const roomId = roomData.response!.id!;
+
+    // The group gets Editing; the member gets Read directly.
+    const { status: shareStatus } = await ownerApi.rooms.setRoomSecurity({
+      id: roomId,
+      roomInvitationRequest: {
+        invitations: [
+          { id: groupId, access: FileShare.Editing },
+          { id: userId, access: FileShare.Read },
+        ],
+        notify: false,
+      },
+    });
+    expect(shareStatus).toBe(200);
+
+    // The member reads the room: the effective access is the direct Read.
+    const { data: info, status } = await userApi.rooms.getRoomInfo({
+      id: roomId,
+    });
+    expect(status).toBe(200);
+    expect(info.response!.access).toBe(FileShare.Read);
   });
 });

@@ -17,6 +17,21 @@ test.describe("GET /api/2.0/migration/list", () => {
     expect(data.links?.[0].action).toBe("GET");
   });
 
+  test("GET /api/2.0/migration/list - The migrators are returned in registration order", async ({
+    apiSdk,
+  }) => {
+    const { data, status } = await apiSdk
+      .forRole("owner")
+      .migration.listMigrations();
+
+    expect(status).toBe(200);
+    expect(data.response).toEqual([
+      "Workspace",
+      "Nextcloud",
+      "GoogleWorkspace",
+    ]);
+  });
+
   test("GET /api/2.0/migration/list - DocSpaceAdmin gets list of available migrations", async ({
     apiSdk,
   }) => {

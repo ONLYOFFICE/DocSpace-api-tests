@@ -1,5 +1,7 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures/index";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 // NOTE: tests with enable: true are intentionally skipped — enabling IP restrictions
 // without adding the test runner's IP would block portal access and break cleanup.
@@ -132,5 +134,29 @@ test.describe("PUT /api/2.0/settings/iprestrictions/settings", () => {
       });
 
     expect(status).toBe(200);
+  });
+});
+
+test.describe("IP-restriction settings change is recorded in the audit trail", () => {
+  test("PUT /api/2.0/settings/iprestrictions/settings - Updating the settings records an IPRestrictionsSettingsUpdated audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+
+    // Limitation: the save repeats the current value (`enable: false`).
+    // Turning the restrictions on would lock the test runner out of the portal.
+    const { status } =
+      await ownerApi.ipRestrictions.updateIpRestrictionsSettings({
+        ipRestrictionsDto: { ipRestrictions: null, enable: false },
+      });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.IPRestrictionsSettingsUpdated,
+        }),
+      MessageAction.IPRestrictionsSettingsUpdated,
+    );
   });
 });

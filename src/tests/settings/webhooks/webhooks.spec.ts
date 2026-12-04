@@ -2,10 +2,12 @@ import { createHmac } from "node:crypto";
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures/index";
 import type { ApiSDK } from "@/src/services/api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 import {
   EmployeeStatus,
   EmployeeType,
   FileShare,
+  MessageAction,
   RoomType,
   WebhookTrigger,
 } from "@onlyoffice/docspace-api-sdk";
@@ -943,5 +945,80 @@ test.describe("Webhook payloads are cut to what the subscription's author may se
     expect(forMember.email).toBe(forAdmin.email);
     expect(forMember.displayName).toBe(forAdmin.displayName);
     expect(forMember.status).toBe(forAdmin.status);
+  });
+});
+
+test.describe("Webhook configuration changes are recorded in the audit trail", () => {
+  test("POST /api/2.0/settings/webhook - Creating a webhook records a WebhookCreated audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+
+    const { data: created, status } = await ownerApi.webhooks.createWebhook({
+      createWebhooksConfigRequestDto: webhookDto(apiSdk),
+    });
+    expect(status).toBe(200);
+    const id = created.response!.id!;
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.WebhookCreated,
+        }),
+      MessageAction.WebhookCreated,
+      id,
+    );
+  });
+
+  test("PUT /api/2.0/settings/webhook - Updating a webhook records a WebhookUpdated audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+
+    const { data: created, status: createStatus } =
+      await ownerApi.webhooks.createWebhook({
+        createWebhooksConfigRequestDto: webhookDto(apiSdk),
+      });
+    expect(createStatus).toBe(200);
+    const id = created.response!.id!;
+
+    const { status } = await ownerApi.webhooks.updateWebhook({
+      updateWebhooksConfigRequestDto: { id, ...webhookDto(apiSdk) },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.WebhookUpdated,
+        }),
+      MessageAction.WebhookUpdated,
+      id,
+    );
+  });
+
+  test("DELETE /api/2.0/settings/webhook/{id} - Removing a webhook records a WebhookDeleted audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+
+    const { data: created, status: createStatus } =
+      await ownerApi.webhooks.createWebhook({
+        createWebhooksConfigRequestDto: webhookDto(apiSdk),
+      });
+    expect(createStatus).toBe(200);
+    const id = created.response!.id!;
+
+    const { status } = await ownerApi.webhooks.removeWebhook({ id });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.WebhookDeleted,
+        }),
+      MessageAction.WebhookDeleted,
+      id,
+    );
   });
 });

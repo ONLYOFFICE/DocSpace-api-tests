@@ -16,10 +16,12 @@ import {
   updateLimit,
 } from "@/src/helpers/service-limits";
 import {
+  MessageAction,
   OperationOrderType,
   ServiceLimitOrderBy,
 } from "@onlyoffice/docspace-api-sdk";
 import { ApiSDK } from "@/src/services/api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 // The per-user side of the limits: `participants` (list), `participants` (bulk
 // set) and `participants/disable`. A Custom limit is the user's own; the Global
@@ -431,5 +433,64 @@ test.describe("GET /portal/payment/servicelimit/participants", () => {
     });
     expect([...byUserAsc].sort()).toEqual([...users].sort());
     expect(byUserDesc).toEqual([...byUserAsc].reverse());
+  });
+});
+
+test.describe("Personal service-limit changes are recorded in the audit trail", () => {
+  test("POST /portal/payment/servicelimit/participants - Setting personal limits records a CustomerServiceLimitsSet audit event", async ({
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await provisionBilling(paymentsApi);
+    const payment = apiSdk.forRole("owner").payment;
+    const users = await addUsers(apiSdk, 2);
+
+    const { status } = await payment.setParticipantServiceLimits({
+      setParticipantServiceLimitsRequestDto: {
+        userIds: users,
+        amountValue: 2.5,
+        period: LimitPeriod.Week,
+      },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        apiSdk.forRole("owner").auditTrail.getAuditEventsByFilter({
+          action: MessageAction.CustomerServiceLimitsSet,
+        }),
+      MessageAction.CustomerServiceLimitsSet,
+      users[0],
+    );
+  });
+
+  test("PUT /portal/payment/servicelimit/participants/disable - Disabling personal limits records a CustomerServiceLimitsDisabled audit event", async ({
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await provisionBilling(paymentsApi);
+    const payment = apiSdk.forRole("owner").payment;
+    const users = await addUsers(apiSdk, 2);
+
+    // Set limits first, so there is something to disable.
+    const { status: setStatus } = await payment.setParticipantServiceLimits({
+      setParticipantServiceLimitsRequestDto: {
+        userIds: users,
+        amountValue: 2.5,
+        period: LimitPeriod.Week,
+      },
+    });
+    expect(setStatus).toBe(200);
+
+    const { status } = await payment.disableParticipantServiceLimits();
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        apiSdk.forRole("owner").auditTrail.getAuditEventsByFilter({
+          action: MessageAction.CustomerServiceLimitsDisabled,
+        }),
+      MessageAction.CustomerServiceLimitsDisabled,
+    );
   });
 });

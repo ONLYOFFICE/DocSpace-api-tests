@@ -5,8 +5,10 @@ import {
   EmployeeType,
   EmployeeStatus,
   EmployeeFullDto,
+  MessageAction,
   RoomType,
 } from "@onlyoffice/docspace-api-sdk";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 import config from "@/config";
 
 type UsersListItem = {
@@ -1727,6 +1729,126 @@ test.describe("GET /people/exists - Check whether an email is taken", () => {
       {},
     );
     expect(missing).toBe(400);
+  });
+});
+
+test.describe("People lifecycle changes are recorded in the audit trail", () => {
+  test("POST /api/2.0/people - Creating a user records a UserCreated audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const { data: member, status } = await apiSdk.addMember("owner", "User");
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.UserCreated,
+        }),
+      MessageAction.UserCreated,
+      member.response!.id!,
+    );
+  });
+
+  test("PUT /api/2.0/people/{userId}/culture - Changing one's own language records a UserUpdatedLanguage audit event", async ({
+    apiSdk,
+  }) => {
+    // The language can be changed only for the calling account (403 for
+    // another one, even for an admin), so the owner changes its own.
+    const ownerApi = apiSdk.forRole("owner");
+    const { data: self } = await ownerApi.profiles.getSelfProfile();
+    const userId = self.response!.id!;
+
+    const { data, status } = await ownerApi.profiles.updateMemberCulture({
+      userId,
+      updateMemberCultureRequest: { cultureName: "es" },
+    });
+    expect(status).toBe(200);
+    expect(data.response!.cultureName).toBe("es");
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.UserUpdatedLanguage,
+        }),
+      MessageAction.UserUpdatedLanguage,
+      userId,
+    );
+  });
+
+  test("PUT /api/2.0/people/status/{status} - Suspending a member records a UsersUpdatedStatus audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const { data: member } = await apiSdk.addMember("owner", "User");
+    const userId = member.response!.id!;
+
+    const { status: terminated } = await ownerApi.userStatus.updateUserStatus({
+      status: EmployeeStatus.Terminated,
+      updateMembersRequestDto: { userIds: [userId] },
+    });
+    expect(terminated).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.UsersUpdatedStatus,
+        }),
+      MessageAction.UsersUpdatedStatus,
+      userId,
+    );
+  });
+
+  test("DELETE /api/2.0/people/{userId} - Deleting a suspended member records a UserDeleted audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const { data: member } = await apiSdk.addMember("owner", "User");
+    const userId = member.response!.id!;
+
+    // A member must be suspended before it can be deleted.
+    const { status: terminated } = await ownerApi.userStatus.updateUserStatus({
+      status: EmployeeStatus.Terminated,
+      updateMembersRequestDto: { userIds: [userId] },
+    });
+    expect(terminated).toBe(200);
+
+    const { status: deleted } = await ownerApi.profiles.deleteMember({
+      userId,
+    });
+    expect(deleted).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.UserDeleted,
+        }),
+      MessageAction.UserDeleted,
+      userId,
+    );
+  });
+
+  test("POST /api/2.0/people/invite - Inviting a user records a SendJoinInvite audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+
+    const { status } = await ownerApi.profiles.inviteUsers({
+      inviteUsersRequestDto: {
+        invitations: [
+          { type: EmployeeType.DocSpaceAdmin, email: faker.internet.email() },
+        ],
+      },
+    });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.SendJoinInvite,
+        }),
+      MessageAction.SendJoinInvite,
+    );
   });
 });
 

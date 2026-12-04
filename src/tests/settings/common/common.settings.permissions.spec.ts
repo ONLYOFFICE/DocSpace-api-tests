@@ -453,7 +453,8 @@ test.describe("GET /api/2.0/settings - Get portal settings (permissions)", () =>
     expect(data.response!.firebase).toBeDefined();
     expect(data.response!.timezone).toBeTruthy();
     expect(data.response!.domainValidator).toBeDefined();
-    expect(data.response!.invitationLimit).toBeDefined();
+    // Unlimited by default (int.MaxValue).
+    expect(data.response!.invitationLimit).toBe(2147483647);
     expect(data.response!.plugins).toBeDefined();
   });
 

@@ -1,6 +1,8 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures/index";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
 import { createTestImageBuffer } from "@/src/utils/test-image";
+import { expectActionRecorded } from "@/src/helpers/tfa";
 
 test("BUG 80569 POST /people/:userid/photo - Owner uploads avatar via SDK photos.uploadMemberPhoto", async ({
   apiSdk,
@@ -496,3 +498,46 @@ test.describe("GET /people/:userid/photo - Get other users photo", () => {
 // SDK methods updateMemberPhoto (PUT /people/{userid}/photo) and
 // createMemberPhotoThumbnails (POST /people/{userid}/photo/thumbnails)
 // are available in the SDK but not used in the UI — only upload and delete are used.
+
+test.describe("Avatar changes are recorded in the audit trail", () => {
+  test("POST /people/{userId}/photo - Adding an avatar records a UserAddedAvatar audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const { data: profile } = await ownerApi.profiles.getSelfProfile();
+    const userId = profile.response!.id!;
+
+    await apiSdk.uploadMemberPhoto("owner", userId, createTestImageBuffer());
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.UserAddedAvatar,
+        }),
+      MessageAction.UserAddedAvatar,
+      userId,
+    );
+  });
+
+  test("DELETE /people/{userId}/photo - Removing an avatar records a UserDeletedAvatar audit event", async ({
+    apiSdk,
+  }) => {
+    const ownerApi = apiSdk.forRole("owner");
+    const { data: profile } = await ownerApi.profiles.getSelfProfile();
+    const userId = profile.response!.id!;
+
+    await apiSdk.uploadMemberPhoto("owner", userId, createTestImageBuffer());
+
+    const { status } = await ownerApi.photos.deleteMemberPhoto({ userId });
+    expect(status).toBe(200);
+
+    await expectActionRecorded(
+      () =>
+        ownerApi.auditTrail.getAuditEventsByFilter({
+          action: MessageAction.UserDeletedAvatar,
+        }),
+      MessageAction.UserDeletedAvatar,
+      userId,
+    );
+  });
+});

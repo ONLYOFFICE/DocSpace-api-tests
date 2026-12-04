@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import { test } from "@/src/fixtures/index";
+import { MessageAction } from "@onlyoffice/docspace-api-sdk";
 
 // Rebranding/white-label settings. Two gates sit in front of the mutating
 // calls, confirmed live and distinct from each other:
@@ -110,6 +111,20 @@ test.describe("GET /api/2.0/settings/whitelabel/logos - Get white label logos", 
     expect(data.response).toHaveLength(15);
     expect(data.response!.map((l) => l.name)).not.toContain("Notification");
   });
+
+  test("Every logo slot's URL carries a ?hash cache-buster", async ({
+    apiSdk,
+  }) => {
+    const { data, status } = await apiSdk
+      .forRole("owner")
+      .rebranding.getWhiteLabelLogos();
+
+    expect(status).toBe(200);
+    for (const slot of data.response!) {
+      const light = (slot.path as { light?: string } | undefined)?.light;
+      expect(light, slot.name ?? undefined).toMatch(/\?hash=[^&]+$/);
+    }
+  });
 });
 
 test.describe("GET /api/2.0/settings/whitelabel/logos/isdefault - Check the default white label logos", () => {
@@ -165,6 +180,36 @@ test.describe("PUT /api/2.0/settings/whitelabel/logotext/restore - Restore the w
 
     expect(status).toBe(200);
     expect(data.response).toBe(true);
+  });
+
+  test("Restoring a custom wordmark records a WhiteLabelSettingsLogoTextUpdated audit event", async ({
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.setupPayment();
+    const ownerApi = apiSdk.forRole("owner");
+    // Saving records the same action, so the restore must add a second event.
+    const recorded = async () => {
+      const { data } = await ownerApi.auditTrail.getAuditEventsByFilter({
+        action: MessageAction.WhiteLabelSettingsLogoTextUpdated,
+      });
+      return (data.response ?? []).length;
+    };
+
+    const { status: saveStatus } =
+      await ownerApi.rebranding.saveWhiteLabelLogoText({
+        whiteLabelRequestDto: { logoText: "Autotest Brand" },
+      });
+    expect(saveStatus).toBe(200);
+    await expect.poll(recorded).toBe(1);
+
+    const { status } = await ownerApi.rebranding.restoreWhiteLabelLogoText();
+    expect(status).toBe(200);
+    const { data: isDefault } =
+      await ownerApi.rebranding.getIsDefaultWhiteLabelLogoText();
+    expect((isDefault.response as { default?: boolean }).default).toBe(true);
+
+    await expect.poll(recorded).toBe(2);
   });
 });
 
@@ -225,6 +270,42 @@ test.describe("PUT /api/2.0/settings/whitelabel/logos/restore - Restore the whit
     const loginPageAfter = after.response!.find((l) => l.name === "LoginPage");
     expect(lightSmallAfter?.default).toBe(true);
     expect(loginPageAfter?.default).toBe(true);
+  });
+
+  test("Restoring a custom logo records a WhiteLabelSettingsLogosUpdated audit event", async ({
+    apiSdk,
+    paymentsApi,
+  }) => {
+    await paymentsApi.setupPayment();
+    const ownerApi = apiSdk.forRole("owner");
+    // Saving records the same action, so the restore must add a second event.
+    const recorded = async () => {
+      const { data } = await ownerApi.auditTrail.getAuditEventsByFilter({
+        action: MessageAction.WhiteLabelSettingsLogosUpdated,
+      });
+      return (data.response ?? []).length;
+    };
+
+    const tinyPng =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const { status: saveStatus } =
+      await ownerApi.rebranding.saveWhiteLabelSettings({
+        whiteLabelRequestDto: {
+          logo: [{ key: "1", value: { light: tinyPng } }],
+        },
+      });
+    expect(saveStatus).toBe(200);
+    await expect.poll(recorded).toBe(1);
+
+    const { status } = await ownerApi.rebranding.restoreWhiteLabelLogos();
+    expect(status).toBe(200);
+    const { data: after } =
+      await ownerApi.rebranding.getIsDefaultWhiteLabelLogos();
+    expect(after.response!.find((l) => l.name === "LightSmall")?.default).toBe(
+      true,
+    );
+
+    await expect.poll(recorded).toBe(2);
   });
 });
 
